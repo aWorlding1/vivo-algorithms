@@ -60,7 +60,8 @@ biquad 系数. 本脚本全部用 float64 转写, 只在 WAV 读写时做 int16 
   (支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声/单声道 WAV;
   96 kHz 用 .so 里的 96k 系数表, crossfeed 延迟查表 47 样本;
   192 kHz 的 IIR 系数表在 .so 里全零, 按全零原样实现, 输出为
-  静音, 见 __init__ 注释, 不用 48 kHz 表冒充.)
+  静音——v0.5.0 已证实这是原生行为 (set_sample_rate 直乘索引,
+  无 fallback), 见 __init__ 注释.)
 """
 import argparse
 import json
@@ -363,10 +364,16 @@ class StereoWidening:
         dc_sets = tables["difference_circuit"]["sets"][sr_key]
         # 192k 注意: .so 里 sr3 的全部 IIR 系数表全零
         # (difference 11 张、crossfeed 3 张、early-reflector 1 张,
-        # 共 75 个 int 全为 0, 见 sws_tables.json)。这里按全零原样
-        # 实现: 全零 biquad 输出恒为 0, 故 192k 下 SWS 输出为静音。
-        # native 是否会在 192k 下 fallback 到 sr1 表未确认
-        # (native-side.md §8.3), 不编造 fallback, 也不用 48k 表冒充。
+        # 共 75 个 int 全为 0, 见 sws_tables.json; 已逐字节核对)。
+        # 这里按全零原样实现: 全零 biquad 输出恒为 0, 故 192k 下 SWS
+        # 输出为静音。v0.5.0 已证实 native 无 fallback:
+        # vivo_hp_effect_set_sample_rate (0x1271b4) 把 192000 映成
+        # SampleRateType 3 不钳制; stereo_widening_system_set_sample_rate
+        # (0x124a80) 原样转发; difference_circuit (0x1102e8) /
+        # crossfeed_network (0xfa84) / early_reflector (0x11186c) 的
+        # set_sample_rate 都是 param_2*0x14 直乘索引, 无分支;
+        # IIR_reinit (0x11aab0) 原样拷 5 个 int——全零系数即原生静音。
+        # 与图示 EQ 分发器 (0x113694, 192k 显式落到 48k) 形成对比。
         self.tables_all_zero = all(
             c == 0 for coef in dc_sets for c in coef)
         self.dc = DifferenceCircuit(dc_sets, MODE1["dc_side_gain"])
@@ -390,8 +397,9 @@ class StereoWidening:
                     tables_all_zero=self.tables_all_zero,
                     tables_all_zero_note=(
                         "192k 时为 True: .so 里 sr3 的 IIR 系数表全零, "
-                        "按全零原样实现, 输出为静音; 是否 fallback 到 "
-                        "sr1 表未确认 (native-side.md §8.3), 不编造。"
+                        "按全零原样实现, 输出为静音; v0.5.0 已证实 native "
+                        "无 fallback (set_sample_rate 直乘索引, 见 __init__ "
+                        "注释), 静音即原生行为。"
                         if self.tables_all_zero else None),
                     crossfeed_delay_note=(
                         "init 默认 95 样本, 但 vafx_hp_effect_init 调 "

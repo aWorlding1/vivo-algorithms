@@ -73,6 +73,10 @@ ParamEQMode3 的一个已知分歧 (如实记录, 不掩盖):
   from eq import GraphicEQ, ParamEQMode3, graphic_eq_for_preset
   eq = graphic_eq_for_preset("POP", sample_rate=48000)
   out = eq.process(audio)          # audio: float64 (n, 2)
+  # 192k 的表选择 (v0.5.0): 默认 eq_192k="derived" 用推导表 (正确的
+  # 192k 实现); eq_192k="native" 则用 48k 表, 复现手机 native 在
+  # 192k 时的行为 (分发器把 SampleRateType 3 落到 48k 分支)。
+  # CLI 见 vivo_effects.py 的 --eq-192k {derived,native}。
   peq = ParamEQMode3(sample_rate=48000)
   out = peq.process(audio)         # 不含 0.77734375 总增益
   out = out * peq.total_gain       # 调用方在链路里应用总增益
@@ -356,12 +360,17 @@ class GraphicEQ:
     """
 
     def __init__(self, sample_rate=48000, idxs=None, preset=None,
-                 tables=None, tables_path=None):
+                 tables=None, tables_path=None, eq_192k="derived"):
         # v0.4.0 起 192000 可用推导表 (blocks["192000"], derived)。
-        # 注意 native 行为: 手机在 192k 时实际用 48k 表 (分发器把
-        # SampleRateType 3 落到 48k 分支, 见模块头), 所以这里的 192k
-        # 输出是"正确的 192k 实现", 不是手机原生 192k 音色; 如需复现
-        # 原生行为, 用 48k 表 (把 blocks["192000"] 换成 blocks["48000"] 传入)。
+        # v0.5.0 起 eq_192k 开关: "derived" (默认, 正确的 192k 实现)
+        # 或 "native" (192k 时用 48k 表, 复现手机 native 行为, 因为
+        # 分发器把 SampleRateType 3 落到 48k 分支, 见模块头)。
+        # eq_192k 只在 sample_rate == 192000 时有意义, 其它采样率
+        # 下忽略 (describe 里仍记录传入值)。
+        if eq_192k not in ("derived", "native"):
+            raise ValueError(
+                f"eq_192k 须为 'derived' 或 'native', 得到 {eq_192k!r}")
+        self.eq_192k = eq_192k
         if sample_rate not in (44100, 48000, 96000, 192000):
             raise ValueError(
                 f"采样率 {sample_rate} 不支持: 图示 EQ 表只有 44.1 kHz / "
@@ -390,7 +399,14 @@ class GraphicEQ:
         self.idxs = [max(-15, min(15, int(v))) for v in idxs]
         if tables is None:
             tables = load_graphic_eq_tables(tables_path)
-        bands = tables["blocks"][str(sample_rate)]["bands"]
+        # 192k 的表选择 (v0.5.0 --eq-192k): derived 用 blocks["192000"]
+        # (推导表); native 用 blocks["48000", 即手机 native 在 192k 时
+        # 实际用的表 (分发器把 SampleRateType 3 落到 48k 分支)。
+        table_sr = str(sample_rate)
+        if sample_rate == 192000 and eq_192k == "native":
+            table_sr = "48000"
+        bands = tables["blocks"][table_sr]["bands"]
+        self.table_sr_used = int(table_sr)
         self.coeffs = [list(bands[b][self.idxs[b] + 15]) for b in range(10)]
         self.stages = [_lfilter_coefs(c) for c in self.coeffs]
         gain = calc_gain_from_idxs(self.idxs)
@@ -408,13 +424,24 @@ class GraphicEQ:
                     for _ in range(2)]
 
     def describe(self):
+        if self.sample_rate == 192000:
+            if self.eq_192k == "native":
+                table_source = ("48k table (native phone behaviour at 192k: "
+                                "the .so dispatcher falls back to the 48k "
+                                "branch for SampleRateType 3; "
+                                "--eq-192k native)")
+            else:
+                table_source = ("derived (gen_graphic_eq_192k.py, NOT an "
+                                "original .so table; native at 192k uses "
+                                "the 48k table)")
+        else:
+            table_source = "extracted from libvivomusicvafx.so"
         return {
             "mode": 5,
             "sample_rate": self.sample_rate,
-            "table_source": ("derived (gen_graphic_eq_192k.py, NOT an original "
-                             ".so table; native at 192k uses the 48k table)")
-                            if self.sample_rate == 192000 else
-                            "extracted from libvivomusicvafx.so",
+            "eq_192k": self.eq_192k,
+            "table_sr_used": self.table_sr_used,
+            "table_source": table_source,
             "preset": self.preset_name,
             "preset_type": (PRESETS[self.preset_name]["type"]
                             if self.preset_name else None),
@@ -605,15 +632,24 @@ class ParamEQPreset:
 def peq_overlay(acdb1: int, sample_rate: int, peq_json=None):
     """acdb[1] 叠加: 返回 (ParamEQPreset 或 None, 说明 dict)。
 
-    全零块的处理 (96k/192k, 如实实现, 不编造):
-    预设条目的 gain 与全部 60+60 个系数 int 全为 0。按任务要求,
-    叠加在此采样率下即 bypass: 返回 None, 调用方跳过该级。
-    注意一个未确认的歧义, 如实记录: 若把全零条目字面喂给
-    ParamEQPreset, gain 0 会让输出静音; 但 native 的叠加路径
-    是否把条目里的 gain 拷进 parameter_equalizer (还是沿用 init
-    的默认 0x2000) 在已反编译代码里未确认 (native-side.md §8.3:
-    96k/192k 预设路径是否 fallback 到 sr1 亦未确认)。这里不猜,
-    按 bypass 实现并在 describe 里标明, 待实测或进一步反编译确认。
+    全零块的处理 (96k/192k, v0.5.0 已证实, 不再是 bypass):
+    预设条目的 gain 与全部 60+60 个系数 int 全为 0。但 native 并不是
+    bypass——`vivo_hp_effect_update_parameter` (Ghidra 0x1273f0) 在
+    mode ∉ {3,5} 且 acdb[1] ∈ 1..22 时, 先 `parameter_equalizer_reset`
+    再 `setstatus(PEQ, 1)`, 然后把 gain 与系数从
+    `0x134aec + sr_type*0x2a48 + (acdb1-1)*0x1ec` 原样拷进 PEQ——
+    sr_type 直接乘, **无任何钳制 / fallback 分支** (与图示 EQ 分发器
+    `equalizer_set_param_index` 0x113694 的显式分支形成对比, 那边
+    192k 确实落到 48k)。96k/192k 下拷进去的是全零条目: gain_L =
+    gain_R = 0, 活跃段 0 段。`core_process` (0x1280bc) 见 PEQ status=1
+    就跑 PEQ (不跑图示 EQ), 而 `parameter_equalizer_process_stereo`
+    (0x11dac4) 先算 `(gain * in) >> 13` = 0, 再因 0 活跃段跳过全部
+    biquad——输出恒为 0, 即**静音, 不是 bypass**。这里如实实现:
+    返回 gain 0 / 0 段的 ParamEQPreset (process_frame 乘 0 即静音),
+    不再返回 None。96k/192k 下 acdb[1] 的行为至此与 native 一致。
+    另: 全零块已逐字节核对 (.so 文件偏移 0x34aec + 块*0x2a48: 96k 块
+    22 个预设全零; 192k 块 1..21 号全零, 22 号仅末尾 4 字节填充为
+    后续字符串 "vivo..." 的前 4 字节, 功能字段全零)。
     """
     if not 1 <= acdb1 <= 22:
         raise ValueError(f"acdb[1] 预设号须在 1..22, 得到 {acdb1}")
@@ -628,12 +664,15 @@ def peq_overlay(acdb1: int, sample_rate: int, peq_json=None):
                 and all(c == 0 for seg in preset["segments_right"]
                         for c in seg))
     if all_zero:
-        return None, dict(
+        return ParamEQPreset(preset), dict(
             acdb1=acdb1, sample_rate=sample_rate,
-            overlay="bypass",
-            reason="preset block all zero (gain 0, all 60+60 coeffs 0); "
-                   "no fallback to 48k table (unconfirmed in native, "
-                   "see native-side.md §8.3)")
+            overlay="applied_zero_gain_silence",
+            reason="preset block all zero: native update_parameter "
+                   "(0x1273f0) still enables PEQ (status=1) and loads "
+                   "gain 0, so parameter_equalizer_process_stereo "
+                   "(0x11dac4) outputs silence ((gain*in)>>13 = 0, "
+                   "0 active segments); no fallback to the 48k table "
+                   "(sr_type is used directly, no clamp branch).")
     return ParamEQPreset(preset), dict(
         acdb1=acdb1, sample_rate=sample_rate, overlay="applied",
         gain_left=preset["gain_left"], gain_right=preset["gain_right"],

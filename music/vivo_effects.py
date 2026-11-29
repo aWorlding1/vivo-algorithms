@@ -29,9 +29,10 @@
 
 只支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声 WAV
 (采样率按 SampleRateType 查表, native-side.md §1.2)。
-192 kHz 的限制见各模块: 图示 EQ 用 v0.4.0 推导表 (gen_graphic_eq_192k.py,
+192 kHz 的限制见各模块: 图示 EQ 默认用 v0.4.0 推导表 (gen_graphic_eq_192k.py,
 注意手机 native 在 192k 时实际用 48k 表, 推导表是"正确的 192k 实现",
-不复现原生 192k 音色); SWS/VBS 读全零表, 输出为静音; 参量 EQ 预设
+不复现原生 192k 音色; v0.5.0 起 --eq-192k native 可改用 48k 表,
+复现手机原生行为); SWS/VBS 读全零表, 输出为静音; 参量 EQ 预设
 叠加全零, bypass; 其余模块按写死采样数 (混响延迟、FFT 点数、240 帧块、
 1920 采样前视) 照常工作, 时间量随采样率缩短。
 
@@ -215,13 +216,16 @@ def resolve_effect(name: str) -> dict:
         f"未知音效 {name!r}。用 --list 看 16 个音效, 或 --effect eq:POP / eq:21 用图示 EQ 预设。")
 
 
-def build_effect(effect: dict, sample_rate: int, acdb1: int = 0, seed: int = 0):
+def build_effect(effect: dict, sample_rate: int, acdb1: int = 0, seed: int = 0,
+                 eq_192k: str = "derived"):
     """返回 (module_obj, total_gain_float, total_gain_q13, describe_dict)。
     total_gain_float / total_gain_q13 是该 mode 的 compressor volume
     (update_parameter 调 compressor_set_volume 传入的值), 在链路里由
     dynamics.apply_dynamics 作为压缩器音量, 或在 dynamics=False 时
     作为标量乘一次 (v0.1.0 做法)。ReverbEffect 在这里 total_gain=False
-    构建, 其 0x1980 不在 process() 内应用 (见模块头约定)。"""
+    构建, 其 0x1980 不在 process() 内应用 (见模块头约定)。
+    eq_192k (v0.5.0): 只影响 mode 5 图示 EQ 在 192k 时的表选择,
+    "derived" (默认) 用推导表, "native" 用 48k 表 (复现手机行为)。"""
     b = effect["builder"]
     if b == "sws":
         m = sws_mod.StereoWidening(sample_rate)
@@ -234,11 +238,11 @@ def build_effect(effect: dict, sample_rate: int, acdb1: int = 0, seed: int = 0):
         return m, m.total_gain, 0x18E0, m.describe()
     if b and b.startswith("graphic_eq:"):
         preset = b.split(":", 1)[1]
-        m = eq_mod.graphic_eq_for_preset(preset, sample_rate)
+        m = eq_mod.graphic_eq_for_preset(preset, sample_rate, eq_192k=eq_192k)
         return m, m.total_gain, 0x2000, m.describe()
     if b and b.startswith("graphic_eq_idxs:"):
         idxs = [int(v) for v in b.split(":", 1)[1].split(",")]
-        m = eq_mod.graphic_eq_for_idxs(idxs, sample_rate)
+        m = eq_mod.graphic_eq_for_idxs(idxs, sample_rate, eq_192k=eq_192k)
         return m, m.total_gain, 0x2000, m.describe()
     if b and b.startswith("reverb:"):
         preset = b.split(":", 1)[1]
@@ -266,7 +270,8 @@ def build_effect(effect: dict, sample_rate: int, acdb1: int = 0, seed: int = 0):
 
 def apply_effect(effect: dict, audio: np.ndarray, sample_rate: int,
                  acdb1: int = 0, seed: int = 0, dynamics: bool = True,
-                 smooth: bool = True, svc: bool = False) -> tuple:
+                 smooth: bool = True, svc: bool = False,
+                 eq_192k: str = "derived") -> tuple:
     """跑一个音效, 返回 (output, describe_dict, total_gain_applied)。
     dynamics=True (默认): 模块输出 -> compressor (volume = 该 mode 的
     compressor volume, Q13) -> smooth_volume (启动淡入, 除非 smooth=False)。
@@ -276,14 +281,17 @@ def apply_effect(effect: dict, audio: np.ndarray, sample_rate: int,
     svc=True: 在模块输出与压缩器之间 (native core_process 顺序: rotate
     之后、compressor 之前) 再过一遍 smart_volume_control。默认 False,
     因为 SVC 在全部 16 个预设里恒为 0、从来不运行 (见 svc.py);
-    只供以后研究用, 性能慢 (逐采样 Python int 循环), 长音频慎用。"""
+    只供以后研究用, 性能慢 (逐采样 Python int 循环), 长音频慎用。
+    eq_192k (v0.5.0): 只影响 mode 5 图示 EQ 在 192k 时的表选择
+    ("derived" 默认, 用推导表; "native" 用 48k 表, 复现手机行为)。"""
     if effect["status"] == "unknown":
         raise ValueError(
             f"音效 {effect['name_zh']} (type {effect['type']}) 无法复现: "
             f"{effect['note']} 要补需一次真实的 "
             "GET https://music.vivo.com.cn/member/soundeffect/list.do 响应 "
             "(或 SP 里缓存的 ae_list JSON), 拿到它的 params 字符串。")
-    module, total_gain, volume_q13, desc = build_effect(effect, sample_rate, acdb1, seed)
+    module, total_gain, volume_q13, desc = build_effect(
+        effect, sample_rate, acdb1, seed, eq_192k=eq_192k)
     out = module.process(audio)
     if svc:
         out = svc_mod.apply_svc(out, enabled=True,
@@ -371,6 +379,13 @@ def main(argv=None) -> int:
                     help="在模块与压缩器之间再过一遍 smart_volume_control "
                          "(默认关: SVC 在全部 16 个预设里恒为 0, 见 svc.py; "
                          "只供研究, 逐采样循环很慢)")
+    ap.add_argument("--eq-192k", choices=("derived", "native"),
+                    default="derived",
+                    help="192k 时图示 EQ (mode 5) 用哪张表: derived (默认) "
+                         "用 v0.4.0 推导表 (正确的 192k 实现); native 用 "
+                         "48k 表, 复现手机 native 在 192k 时的行为 "
+                         "(分发器把 SampleRateType 3 落到 48k 分支)。只在 "
+                         "192k + 图示 EQ 时有效, 其它采样率/音效忽略。")
     args = ap.parse_args(argv)
 
     if args.list:
@@ -395,7 +410,8 @@ def main(argv=None) -> int:
     use_smooth = use_dynamics and not args.no_smooth
     out, desc, tg_applied = apply_effect(
         effect, audio, sr, acdb1=args.acdb1, seed=args.seed,
-        dynamics=use_dynamics, smooth=use_smooth, svc=args.svc)
+        dynamics=use_dynamics, smooth=use_smooth, svc=args.svc,
+        eq_192k=args.eq_192k)
 
     clipped = write_wav(Path(args.output), sr, out)
     print(json.dumps(dict(effect={k: effect[k] for k in

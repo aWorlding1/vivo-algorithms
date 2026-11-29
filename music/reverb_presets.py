@@ -41,8 +41,9 @@ DSP 元件 (LowpassComb / Allpass / DCBlocker / Reverb) 是从
 只支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声 WAV。
 混响本体的延迟是写死的采样数, 不随采样率变 (native-side.md §2.2),
 所以采样率越高, 同样的延迟对应的时间越短, RT60 会变短, 实测见
-verify_96k.py。acdb[1] 叠加: 96k/192k 的预设块全零, 按 bypass
-实现 (见 eq.peq_overlay 的注释与 native-side.md §8.3)。
+verify_96k.py。acdb[1] 叠加: 96k/192k 的预设块全零, 但 native 不是
+bypass——update_parameter (0x1273f0) 仍启用 PEQ 并拷入 gain 0, 输出
+静音 (v0.5.0 已证实, 见 eq.peq_overlay 的注释)。
 """
 import argparse
 import json
@@ -282,8 +283,10 @@ def resolve_preset(name: str) -> str:
 def _load_peq(acdb1: int, sample_rate: int, peq_json, vafx_so):
     """acdb[1] 叠加用的参量 EQ: 复用本目录 eq.py 的加载逻辑。
 
-    只在 acdb1 != 0 时调用。96k/192k 的预设块全零时返回 None
-    (bypass, 见 eq.peq_overlay), 调用方跳过该级, 不静默用 48k 表冒充。
+    只在 acdb1 != 0 时调用。96k/192k 的预设块全零时返回 gain 0 /
+    0 段的 ParamEQPreset, 其 process_frame 乘 0 即静音——native 正是
+    这样 (update_parameter 0x1273f0 启用 PEQ 并拷入 gain 0, 无
+    fallback; 见 eq.peq_overlay), 不是 bypass, 也不用 48k 表冒充。
     --vafx-so 路径需要 replica 的 extract_peq, 本副本不带, 给明错。
     """
     if vafx_so is not None:

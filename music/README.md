@@ -167,12 +167,14 @@ mode 5 满幅限幅峰值 0.908、mode 4 满幅 0.789、小信号比值 1.001、
   rotate 之后、compressor 之前）。注意冷启动行为：当前增益初值是 0，
   能量不超阈值的块会把增益冻结在 0；且逐采样 Python int 循环很慢，
   长音频慎用。
-- **96k/192k** (v0.3.0 已实现, v0.4.0 补 192k 图示 EQ): 图示 EQ 用
-  `.so` 0x131c00 的真 96k 表（已逐字节验过）；SWS crossfeed 延迟 96k
-  查表 47 样本；VBS 用真 96k 分频表；清澈人声 mode 3 按 native 二分选择
-  用表 B；参量 EQ 预设块 2（96k）/块 3（192k）全零，叠加按 bypass 实现
-  （native 是否 fallback 到 sr1 表未确认，见 `eq.py` 的 `peq_overlay`
-  注释）。**192k 图示 EQ（v0.4.0）**：`.so` 里没有系数表与 setter
+- **96k/192k** (v0.3.0 已实现, v0.4.0 补 192k 图示 EQ, v0.5.0 证实
+  fallback)：图示 EQ 用 `.so` 0x131c00 的真 96k 表（已逐字节验过）；
+  SWS crossfeed 延迟 96k 查表 47 样本；VBS 用真 96k 分频表；清澈人声
+  mode 3 按 native 二分选择用表 B；参量 EQ 预设块 2（96k）/块 3
+  （192k）全零，叠加是 PEQ gain 0 → 静音（不是 bypass；v0.5.0 已证实
+  native 无 fallback，`update_parameter` 0x1273f0 直乘索引拷入 gain 0，
+  见 `eq.py` 的 `peq_overlay` 注释）。SWS/VBS 的 sr3 表全零同样无
+  fallback，192k 静音即原生行为。**192k 图示 EQ（v0.4.0）**：`.so` 里没有系数表与 setter
   函数（`equalizer_set_param_index` 只有 44100/48000/96000 三变体，
   分发器 `param_3==0→44100；==2→96000；其他→48000`，SampleRateType 3
   落到 48k 分支；96k 表后 0x33448–0x33D70 是调试字符串/FFT 位反转表/
@@ -187,7 +189,13 @@ mode 5 满幅限幅峰值 0.908、mode 4 满幅 0.789、小信号比值 1.001、
   +14.9825/−15.0135 dB，在 0.05 dB 容差内）。**注意**：手机 native 在
   192k 时实际用 48k 表（中心频率等效 ×4），推导表是“正确的 192k 实现”，
   不复现手机原生 192k 音色（同首歌 POP 和弦，推导表 vs 48k 表在 192k
-  下 max|diff|=0.4133）；如需复现原生行为，应继续用 48k 表。
+  下 max|diff|=0.4133）。**v0.5.0 起 `--eq-192k {derived,native}`**
+  （`vivo_effects.py`；`eq.py` 的 `GraphicEQ(eq_192k=...)` 同义）：
+  默认 `derived` 用推导表；`native` 则在 192k 时用 48k 表，复现手机
+  原生行为（链路级已验证：同一段和弦，native 模式输出与 48k 表输出
+  逐采样相同，max|diff|=0；derived 模式不同，见 `verify_96k.py` 的
+  `eq192k:native` 用例）。只在 192k + 图示 EQ（mode 5，含民谣/古风）
+  时有效，其它采样率/音效忽略该选项。
   SWS/VBS 的 sr3 表全零，按全零原样实现，输出为静音。
 - **`acdb[1]`**: 各音效实际是否叠加参量 EQ 预设、叠加哪一个,
   由系统侧填写, APK 内未知 (默认 0 = 纯 mode 链)。

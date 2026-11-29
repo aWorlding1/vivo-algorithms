@@ -7,7 +7,51 @@ Python replicas of the audio and image algorithms in vivo Gallery and vivo Music
 All parameters were recovered by static reverse engineering (Androguard + Ghidra),
 for learning the algorithms only.
 
-当前版本：**v0.4.0**（见 `CHANGELOG.md`）。
+当前版本：**v0.5.0**（见 `CHANGELOG.md`）。
+
+## 安装与快速上手
+
+```bash
+git clone https://github.com/aWorlding1/vivo-algorithms.git
+cd vivo-algorithms
+pip install -r requirements.txt   # numpy + scipy (图示 EQ / lofi 用 scipy)
+```
+
+跑一个音效（16-bit 立体声 WAV，44.1k / 48k / 96k / 192k）：
+
+```bash
+python3 music/vivo_effects.py --list
+python3 music/vivo_effects.py --effect 音乐厅 input.wav output.wav
+python3 music/vivo_effects.py --effect eq:POP input_192k.wav out.wav --eq-192k native
+```
+
+`--eq-192k` 只在 192k + 图示 EQ（mode 5，含民谣/古风）时有效：
+`derived`（默认）用 v0.4.0 推导表——正确的 192k 实现；
+`native` 用 48k 表——复现手机 native 在 192k 时的行为
+（分发器把 192k 落到 48k 分支）。其它采样率/音效忽略该选项。
+
+FFT 系数表 `music/fft_tables.npz`（5.1全景 / HiFi现场 / 3D旋转用）
+不在仓库里：它是二进制文件，用你自己从 vivo 音乐 APK 里提取的
+`libvivomusicvafx.so`（SHA-256 `f368b7a6…ec16d`）生成：
+
+```bash
+python3 music/extract_fft_tables.py /path/to/libvivomusicvafx.so
+# 自检通过后在 music/ 下生成 fft_tables.npz + fft_tables.json
+```
+
+没有这张表时，5.1全景 / HiFi现场 / 3D旋转跑不起来（`--list` 以外
+的 13 个音效不受影响）；验证脚本可用 `--allow-missing-fft-tables`
+把这三项记为 skipped 而不是 error（CI 就是这么跑的，见
+`.github/workflows/verify.yml`）。
+
+验证（本地有表时去掉 `--allow-missing-fft-tables` 跑完整版）：
+
+```bash
+python3 music/verify_all.py        # 40 个用例 + dynamics 9 项 + 两专项
+python3 music/verify_96k.py --root music --out /tmp/verification_96k.json
+python3 music/verify_fft_fx.py     # FFT 三引擎
+python3 music/test_svc.py          # SVC 备用模块
+```
 
 ## 目录
 
@@ -24,10 +68,11 @@ python3 music/vivo_effects.py --list   # 看 16 个音效的状态
 ```
 
 支持 44.1k / 48k / 96k / 192kHz 立体声 WAV（96k 用 `.so` 里的真 96k
-系数表；192k 图示 EQ 用 v0.4.0 推导表（`music/gen_graphic_eq_192k.py`，
+系数表；192k 图示 EQ 默认用 v0.4.0 推导表（`music/gen_graphic_eq_192k.py`，
 设计公式重算三张原表 4650/4650 系数逐字相同），注意手机 native 在 192k
-时实际用 48k 表，推导表是“正确的 192k 实现”；SWS/VBS 读全零表输出静音，
-见 `music/README.md`）。依赖只有 numpy。
+时实际用 48k 表，推导表是“正确的 192k 实现”——v0.5.0 起
+`--eq-192k native` 可改用 48k 表复现手机原生行为；SWS/VBS 读全零表输出静音，
+见 `music/README.md`）。依赖：numpy + scipy（见 `requirements.txt`）。
 
 | 状态 | 音效 |
 |---|---|
@@ -66,12 +111,15 @@ v0.1.0 轻（压缩器前视延迟 + 启动淡入，是 native 行为，不是 b
 
 ## 已知不完整
 
-- `acdb[1]`（是否叠加参量 EQ 预设）未知，默认 0；需系统侧数据。
-  96k/192k 下预设块全零，叠加按 bypass 实现（未确认 native 是否
-  fallback，见 `music/eq.py` 的 `peq_overlay` 注释）。
-- 192k：图示 EQ 在 `.so` 里没有系数表，v0.4.0 起用推导表（见上；
-  与手机原生行为不同，原生在 192k 时用 48k 表）；SWS/VBS 的 sr3 表
-  全零，输出为静音（按全零原样实现，不编造 fallback）。
+- `acdb[1]`（各音效实际叠加哪一份参量 EQ 预设）未知，默认 0；需系统侧数据。
+  96k/192k 下预设块全零时的行为 v0.5.0 已证实：无 fallback，PEQ 仍启用
+  并拷入 gain 0，输出静音（不是 bypass，见 `music/eq.py` 的 `peq_overlay`
+  注释与 `CHANGELOG.md` v0.5.0）。
+- 192k：图示 EQ 在 `.so` 里没有系数表，v0.4.0 起默认用推导表（见上；
+  与手机原生行为不同，原生在 192k 时用 48k 表）；v0.5.0 起
+  `--eq-192k native` 可改用 48k 表复现原生行为；SWS/VBS 的 sr3 表
+  全零，输出为静音——v0.5.0 已证实这是原生行为（set_sample_rate 直乘
+  索引、无 fallback），不是表缺失。
 - SVC（smart_volume_control）在全部 16 个预设里恒为 0、从来不运行；
   v0.3.0 起有按反编译转写的备用模块 `music/svc.py`（默认关闭，
   `--svc` 可显式打开，仅供研究）。

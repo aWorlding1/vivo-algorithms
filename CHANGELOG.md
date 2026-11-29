@@ -1,5 +1,71 @@
 # Changelog
 
+## v0.5.0 (2026-11-29)
+
+### 新增
+- **192k 图示 EQ 原生音色选项 `--eq-192k {derived,native}`**
+  （`music/vivo_effects.py`、`music/eq.py` 的 `GraphicEQ(eq_192k=...)`）：
+  默认 `derived` 用 v0.4.0 推导表（正确的 192k 实现，保持现有行为）；
+  `native` 则在 192k 时用 48k 表，复现手机 native 在 192k 时的行为
+  （分发器把 SampleRateType 3 落到 48k 分支）。只在 192k + 图示 EQ
+  （mode 5，含民谣/古风）时有效。`describe()` 新增 `eq_192k` 与
+  `table_sr_used` 字段，`table_source` 按选项如实标注。新增验证用例
+  `verify_96k.py` 的 `eq192k:native`：同一段和弦，native 模式输出与
+  48k 表输出逐采样相同（max|diff|=0），derived 模式不同（全过）。
+- **GitHub Actions CI**（`.github/workflows/verify.yml`，push 与
+  pull_request 时跑）：py_compile、test_svc、verify_all、
+  verify_fft_fx、verify_96k。`fft_tables.npz` 是二进制表、不在仓库
+  里，CI 里没有 `.so`、生成不了，所以验证脚本新增
+  `--allow-missing-fft-tables` 开关（`verify_all.py` /
+  `verify_96k.py`；`verify_fft_fx.py` 原本就缺表跳过）：依赖该表的
+  用例（fivepone / rotate / hifi）记为 skipped 而不是 error，其余
+  用例必须全过。本地有表时去掉该开关跑完整验证。
+- **采样率 fallback 全部证实：SWS/VBS 与参量 EQ 叠加在 96k/192k 下
+  都没有 fallback，静音即原生行为**（`music/eq.py` 的 `peq_overlay`、
+  `music/sws.py`、`music/vbs.py`；新增验证专项
+  `verify_all.py:test_peq_overlay_fallback`，全过）：
+  - **SWS**：`vivo_hp_effect_set_sample_rate`（0x1271b4）把 192000
+    映成 SampleRateType 3 不钳制；`stereo_widening_system_set_sample_rate`
+    （0x124a80）原样转发；`difference_circuit`（0x1102e8）、
+    `crossfeed_network`（0xfa84，延迟表 [23,23,47,95] 亦直乘索引）、
+    `early_reflector`（0x11186c）的 set_sample_rate 都是
+    `param_2*0x14` 直乘索引，无任何分支；`IIR_reinit`（0x11aab0）原样
+    拷 5 个 int。sr3 的 15 张表（11+3+1）共 75 个 int 已逐字节核对
+    全零，故 192k 下 SWS 输出静音是原生行为，不是表缺失。
+  - **VBS**：`virtual_bass_system_set_sample_rate`（0x126930）同样
+    `param_2*0x14` 直乘索引，无分支；分频表 sr3 的 4 张表共 20 个
+    int 逐字节核对全零（预设条目 1/2/3 与 48k 相同，但分频为零故仍
+    静音）。192k 下 VBS 输出静音是原生行为。
+  - **参量 EQ 叠加（acdb[1]）**：`vivo_hp_effect_update_parameter`
+    （0x1273f0）在 mode ∉ {3,5} 且 acdb[1] ∈ 1..22 时先 reset 再
+    `setstatus(PEQ, 1)`，然后把 gain 与系数从
+    `0x134aec + sr_type*0x2a48 + (acdb1-1)*0x1ec` 原样拷入，
+    sr_type 直接乘、无钳制/fallback；96k/192k 块全零（96k 块 22 个
+    预设全零；192k 块 1..21 号全零，22 号仅末尾 4 字节填充为后续
+    字符串 "vivo..." 前 4 字节），故 gain 0、0 活跃段；
+    `core_process`（0x1280bc）见 PEQ status=1 就跑 PEQ（不跑图示
+    EQ），`parameter_equalizer_process_stereo`（0x11dac4）先算
+    `(gain*in)>>13` = 0 再跳过全部 biquad——**输出恒为 0，即静音，
+    不是 bypass**。`peq_overlay` 由此改对：全零块返回 gain 0 /
+    0 段的 ParamEQPreset（process_frame 乘 0 即静音），不再返回
+    None。注意与图示 EQ 的对比：图示 EQ 分发器
+    `equalizer_set_param_index`（0x113694）是显式分支，192k 确实
+    落到 48k——native 只在图示 EQ 这一处做了 fallback。
+  - 新增验证：音乐厅 + acdb1=3 在 96k/192k 下峰值均为 0.0，48k
+    对照输出非零且与 acdb1=0 不同；`verify_96k.py` 的 acdb1_96k
+    / acdb1_192k 用例新增 `silent_as_native` 字段。
+
+### 仍未解
+- `acdb[1]`（各音效实际叠加哪一份参量 EQ 预设）仍未知，默认 0；
+  需系统侧数据。（96k/192k 下全零预设块的行为本版已证实：无
+  fallback，PEQ gain 0 → 静音，见上。）
+- 压缩器转写置信度：主压缩器约 90%；平滑音量状态机约 85%
+  （`update_smooth_status` 里 state<2 分支的 `当前值:=0x2000` 意图
+  未确认，按代码原样实现）；SVC（smart_volume_control）恒为 0
+  不运行，备用模块未与真实 vivo 机器比对过。
+- fivepone 的 T2/T3 对应哪几个 5.1 虚拟声道、3D旋转的绝对角度与
+  前后，仍未证实。
+
 ## v0.4.0 (2026-11-29)
 
 ### 新增

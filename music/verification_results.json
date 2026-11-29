@@ -846,7 +846,7 @@
     "band_800_10k": 0.376742671170416,
     "band_gt10k": 0.5806814966214137
    },
-   "seconds": 6.9
+   "seconds": 12.3
   },
   {
    "effect": "voice",
@@ -884,7 +884,7 @@
     "band_800_10k": 0.48341926432024146,
     "band_gt10k": 0.4698094387072258
    },
-   "seconds": 1.1
+   "seconds": 2.3
   },
   {
    "effect": "hifi",
@@ -922,7 +922,7 @@
     "band_800_10k": 0.3884025880535721,
     "band_gt10k": 0.5783331951039911
    },
-   "seconds": 1.2
+   "seconds": 2.0
   },
   {
    "effect": "vinyl",
@@ -960,7 +960,7 @@
     "band_800_10k": 0.8651353731914988,
     "band_gt10k": 0.12457046157990047
    },
-   "seconds": 1.2
+   "seconds": 2.1
   },
   {
    "effect": "folk",
@@ -998,7 +998,7 @@
     "band_800_10k": 0.48877597936332134,
     "band_gt10k": 0.4861437325660886
    },
-   "seconds": 1.1
+   "seconds": 1.5
   },
   {
    "effect": "ancient",
@@ -1036,7 +1036,7 @@
     "band_800_10k": 0.5355351686047093,
     "band_gt10k": 0.4133943531486588
    },
-   "seconds": 1.1
+   "seconds": 1.9
   },
   {
    "effect": "fivepone",
@@ -1074,7 +1074,7 @@
     "band_800_10k": 0.3900761423944415,
     "band_gt10k": 0.5968118495761064
    },
-   "seconds": 1.0
+   "seconds": 2.1
   },
   {
    "effect": "bass",
@@ -1112,7 +1112,7 @@
     "band_800_10k": 0.3639957358371024,
     "band_gt10k": 0.547092511444184
    },
-   "seconds": 4.7
+   "seconds": 7.7
   },
   {
    "effect": "rotate",
@@ -1150,7 +1150,7 @@
     "band_800_10k": 0.6044938008990652,
     "band_gt10k": 0.3880442896147256
    },
-   "seconds": 1.1
+   "seconds": 1.8
   },
   {
    "effect": "studio",
@@ -1188,7 +1188,7 @@
     "band_800_10k": 0.3875501382675382,
     "band_gt10k": 0.5814358220952589
    },
-   "seconds": 5.3
+   "seconds": 8.8
   },
   {
    "effect": "ktv",
@@ -1226,7 +1226,7 @@
     "band_800_10k": 0.40550853129215364,
     "band_gt10k": 0.5614876179753018
    },
-   "seconds": 5.5
+   "seconds": 7.9
   },
   {
    "effect": "concert",
@@ -1264,7 +1264,7 @@
     "band_800_10k": 0.3888464595710208,
     "band_gt10k": 0.5797744368089469
    },
-   "seconds": 5.3
+   "seconds": 5.4
   },
   {
    "effect": "bathroom",
@@ -1302,7 +1302,7 @@
     "band_800_10k": 0.40950371922032325,
     "band_gt10k": 0.5558840445847132
    },
-   "seconds": 6.5
+   "seconds": 6.6
   },
   {
    "effect": "concert_hall",
@@ -1340,7 +1340,7 @@
     "band_800_10k": 0.4031690850118638,
     "band_gt10k": 0.5631135699774216
    },
-   "seconds": 6.8
+   "seconds": 5.6
   },
   {
    "effect": "gym",
@@ -1378,7 +1378,7 @@
     "band_800_10k": 0.40378679179394983,
     "band_gt10k": 0.5628266459166167
    },
-   "seconds": 8.9
+   "seconds": 5.6
   },
   {
    "effect": "library",
@@ -1416,7 +1416,7 @@
     "band_800_10k": 0.38843770844864367,
     "band_gt10k": 0.5803795259982526
    },
-   "seconds": 8.0
+   "seconds": 5.4
   },
   {
    "effect": "gramophone",
@@ -1454,7 +1454,7 @@
     "band_800_10k": 0.9666243306401054,
     "band_gt10k": 1.6654554114877386e-07
    },
-   "seconds": 11.6
+   "seconds": 9.2
   },
   {
    "effect": "eq:POP",
@@ -1492,7 +1492,7 @@
     "band_800_10k": 0.3458511637826617,
     "band_gt10k": 0.6220063370947074
    },
-   "seconds": 1.1
+   "seconds": 1.0
   },
   {
    "effect": "eq:ROCK",
@@ -1530,7 +1530,7 @@
     "band_800_10k": 0.30444354252539135,
     "band_gt10k": 0.6755618196848964
    },
-   "seconds": 1.1
+   "seconds": 1.0
   },
   {
    "effect": "eq:CLASSIC",
@@ -1606,7 +1606,7 @@
     "band_800_10k": 0.4133186877820586,
     "band_gt10k": 0.5397376063980877
    },
-   "seconds": 6.4
+   "seconds": 6.5
   },
   {
    "effect": "voice",
@@ -1682,7 +1682,7 @@
     "band_800_10k": 0.4245070040932056,
     "band_gt10k": 0.5398564189919685
    },
-   "seconds": 1.2
+   "seconds": 1.1
   },
   {
    "effect": "vinyl",
@@ -1758,7 +1758,7 @@
     "band_800_10k": 0.5246789054109621,
     "band_gt10k": 0.44881821291773694
    },
-   "seconds": 0.9
+   "seconds": 1.0
   },
   {
    "effect": "ancient",
@@ -1796,7 +1796,7 @@
     "band_800_10k": 0.5604573809374029,
     "band_gt10k": 0.3871753694135615
    },
-   "seconds": 1.0
+   "seconds": 1.6
   },
   {
    "effect": "fivepone",
@@ -1834,7 +1834,7 @@
     "band_800_10k": 0.433243784776551,
     "band_gt10k": 0.5529328497920702
    },
-   "seconds": 0.9
+   "seconds": 1.1
   },
   {
    "effect": "bass",
@@ -1872,7 +1872,7 @@
     "band_800_10k": 0.3961771785568817,
     "band_gt10k": 0.5090725077582577
    },
-   "seconds": 4.6
+   "seconds": 5.2
   },
   {
    "effect": "rotate",
@@ -1910,7 +1910,7 @@
     "band_800_10k": 0.6360288962104732,
     "band_gt10k": 0.35540840571525045
    },
-   "seconds": 1.0
+   "seconds": 1.7
   },
   {
    "effect": "studio",
@@ -1948,7 +1948,7 @@
     "band_800_10k": 0.42326015447567394,
     "band_gt10k": 0.5433514172634468
    },
-   "seconds": 4.9
+   "seconds": 8.4
   },
   {
    "effect": "ktv",
@@ -1986,7 +1986,7 @@
     "band_800_10k": 0.4403005392368504,
     "band_gt10k": 0.5237591403601102
    },
-   "seconds": 4.9
+   "seconds": 7.7
   },
   {
    "effect": "concert",
@@ -2024,7 +2024,7 @@
     "band_800_10k": 0.42441002782380605,
     "band_gt10k": 0.541687844343104
    },
-   "seconds": 4.8
+   "seconds": 8.0
   },
   {
    "effect": "bathroom",
@@ -2062,7 +2062,7 @@
     "band_800_10k": 0.44474644710874883,
     "band_gt10k": 0.5176073731353784
    },
-   "seconds": 4.9
+   "seconds": 7.9
   },
   {
    "effect": "concert_hall",
@@ -2100,7 +2100,7 @@
     "band_800_10k": 0.43756561822903056,
     "band_gt10k": 0.5257717861965516
    },
-   "seconds": 5.5
+   "seconds": 7.8
   },
   {
    "effect": "gym",
@@ -2138,7 +2138,7 @@
     "band_800_10k": 0.4389715208745975,
     "band_gt10k": 0.5247742516964915
    },
-   "seconds": 5.2
+   "seconds": 8.1
   },
   {
    "effect": "library",
@@ -2176,7 +2176,7 @@
     "band_800_10k": 0.42413245357652396,
     "band_gt10k": 0.5422446892643623
    },
-   "seconds": 4.8
+   "seconds": 8.4
   },
   {
    "effect": "gramophone",
@@ -2214,7 +2214,7 @@
     "band_800_10k": 0.9227524869446553,
     "band_gt10k": 6.773523270873406e-08
    },
-   "seconds": 9.9
+   "seconds": 16.5
   },
   {
    "effect": "eq:POP",
@@ -2252,7 +2252,7 @@
     "band_800_10k": 0.3886687640973369,
     "band_gt10k": 0.5757088709020884
    },
-   "seconds": 1.5
+   "seconds": 1.7
   },
   {
    "effect": "eq:ROCK",
@@ -2290,7 +2290,7 @@
     "band_800_10k": 0.34707316927188364,
     "band_gt10k": 0.6305660431462438
    },
-   "seconds": 1.7
+   "seconds": 1.6
   },
   {
    "effect": "eq:CLASSIC",
@@ -2328,7 +2328,7 @@
     "band_800_10k": 0.43860646641761547,
     "band_gt10k": 0.4254214863094552
    },
-   "seconds": 2.3
+   "seconds": 1.7
   }
  ],
  "dynamics": {
@@ -2428,6 +2428,47 @@
    "band0_dc_within_tol": true,
    "sine_gains_same_order": true,
    "derived_differs_from_native": true
+  },
+  "all_ok": true
+ },
+ "peq_overlay_fallback": {
+  "overlay_96000": "applied_zero_gain_silence",
+  "peq_is_preset_96000": true,
+  "peq_gain_96000": [
+   0.0,
+   0.0
+  ],
+  "peq_segments_96000": [
+   0,
+   0
+  ],
+  "hall_acdb1_peak_96000": 0.0,
+  "overlay_192000": "applied_zero_gain_silence",
+  "peq_is_preset_192000": true,
+  "peq_gain_192000": [
+   0.0,
+   0.0
+  ],
+  "peq_segments_192000": [
+   0,
+   0
+  ],
+  "hall_acdb1_peak_192000": 0.0,
+  "hall_acdb1_peak_48000": 0.8107224811630828,
+  "hall_acdb1_vs_0_max_abs_diff_48000": 0.15524737618375173,
+  "checks": {
+   "overlay_is_zero_gain_silence_96k": true,
+   "overlay_is_zero_gain_silence_192k": true,
+   "peq_is_preset_96k": true,
+   "peq_is_preset_192k": true,
+   "peq_gain_zero_96k": true,
+   "peq_gain_zero_192k": true,
+   "peq_no_segments_96k": true,
+   "peq_no_segments_192k": true,
+   "hall_acdb1_silent_96k": true,
+   "hall_acdb1_silent_192k": true,
+   "hall_acdb1_audible_48k": true,
+   "hall_acdb1_changes_48k": true
   },
   "all_ok": true
  }

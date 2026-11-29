@@ -3,10 +3,12 @@
 
   - 96k: 混响 7 预设 (6 个本地预设 + v0.3.0 的录音棚) 脉冲 RT60,
     图示 EQ POP / 清澈人声 / 超重低音 / 全景环绕 / lofi / fivepone /
-    ultra / rotate 的脉冲 + 和弦峰值/RMS, acdb1 叠加 bypass 对照
+    ultra / rotate 的脉冲 + 和弦峰值/RMS, acdb1 叠加静音对照
+    (v0.5.0 已证实: 96k 下 acdb1 叠加是 PEQ gain 0 → 静音, 不是 bypass)
   - 192k: 混响/lofi/ultra/mode-3 抽查, 图示 EQ 用 v0.4.0 推导表
     (gen_graphic_eq_192k.py; 手机 native 在 192k 时实际用 48k 表,
-    推导表是"正确的 192k 实现"), SWS/VBS 应为静音
+    推导表是"正确的 192k 实现"), SWS/VBS 为静音 (v0.5.0 已证实是
+    原生行为: set_sample_rate 直乘索引、无 fallback)
   - 48k 回归: 用 --root 指原仓库或副本分别跑, 再比对 JSON
     (本脚本只跑一遍; 回归比对见 verify_96k_compare.py 的做法,
     即两次运行后比 peak/RMS/max_abs_diff)
@@ -79,6 +81,10 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="写 JSON 结果的路径")
     ap.add_argument("--only-48k-regression", action="store_true",
                     help="只跑 48k 回归子集 (音乐厅/流行/人声/低音/环绕/FFT 三件)")
+    ap.add_argument("--allow-missing-fft-tables", action="store_true",
+                    help="fft_tables.npz 缺失时 (CI 里没有 .so, 生成不了), "
+                         "把依赖它的用例 (fivepone/rotate/hifi) 记为 "
+                         "skipped 而不是 error; 本地有表时此开关无效")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
     if str(root) not in sys.path:
@@ -86,6 +92,14 @@ def main(argv=None):
     import vivo_effects  # noqa: E402
     import reverb_presets  # noqa: E402
     import eq as eq_mod  # noqa: E402
+
+    # FFT 系数表 (fivepone/rotate/ultra 用) 是二进制文件, 不在仓库里;
+    # CI 里没有 .so, 生成不了, 缺表时相关用例只能跳过 (见 --allow-...)。
+    fft_tables_ok = (root / "fft_tables.npz").exists()
+    fft_skipped = {"skipped": "fft_tables.npz not available (binary table "
+                              "not in repo; regenerate with "
+                              "extract_fft_tables.py from your own "
+                              "libvivomusicvafx.so)"}
 
     res = {"root": str(root), "cases": {}}
     t_all = time.time()
@@ -119,6 +133,12 @@ def main(argv=None):
         imp = impulse(int(2.5 * sr))
         for key in ("eq_pop", "voice", "bass", "surround", "vinyl",
                     "fivepone", "rotate", "hifi"):
+            if key in ("fivepone", "rotate", "hifi") and not fft_tables_ok \
+                    and args.allow_missing_fft_tables:
+                res["cases"][f"chain96k:{key}"] = dict(fft_skipped)
+                print(f"chain 96k {key}: SKIPPED (no fft_tables.npz)",
+                      flush=True)
+                continue
             t0 = time.time()
             effect = vivo_effects.resolve_effect(key)
             try:
@@ -189,7 +209,12 @@ def main(argv=None):
         res["cases"]["acdb1_96k"] = dict(
             overlay=d.get("peq_overlay"),
             max_abs_diff_0_vs_3=float(np.max(np.abs(out0 - out1))),
-            peak_0=metrics(out0)["peak"], peak_3=metrics(out1)["peak"])
+            peak_0=metrics(out0)["peak"], peak_3=metrics(out1)["peak"],
+            # v0.5.0 已证实: 96k 下 acdb1 叠加不是 bypass, 而是 PEQ
+            # gain 0 → 静音 (update_parameter 0x1273f0, 无 fallback)。
+            silent_as_native=(metrics(out1)["peak"] == 0.0
+                              and (d.get("peq_overlay") or {}).get("overlay")
+                              == "applied_zero_gain_silence"))
         print(f"acdb1 96k: overlay={d.get('peq_overlay')}, "
               f"max|diff|={res['cases']['acdb1_96k']['max_abs_diff_0_vs_3']}",
               flush=True)
@@ -222,6 +247,12 @@ def main(argv=None):
         print(f"reverb 192k hall: {res['cases']['reverb192k:concert_hall']}",
               flush=True)
         for key in ("vinyl", "hifi", "voice"):
+            if key == "hifi" and not fft_tables_ok \
+                    and args.allow_missing_fft_tables:
+                res["cases"][f"chain192k:{key}"] = dict(fft_skipped)
+                print(f"chain 192k {key}: SKIPPED (no fft_tables.npz)",
+                      flush=True)
+                continue
             effect = vivo_effects.resolve_effect(key)
             out_c, desc, _tg = vivo_effects.apply_effect(effect, ch, sr)
             m = metrics(out_c)
@@ -258,7 +289,38 @@ def main(argv=None):
         print(f"eq 192k POP: table_source={eq192.describe()['table_source']}, "
               f"coeffs_same_as_48k={eq192.coeffs == eq48.coeffs}, "
               f"sine_gains={out192}", flush=True)
-        # SWS/VBS 192k 全零表 -> 静音
+        # v0.5.0 --eq-192k native: 192k 时用 48k 表 (复现手机原生行为)。
+        # 链路级对照: 同一段和弦, native 模式输出应与 48k 表输出逐采样
+        # 相同 (max|diff| = 0, 压缩器是按采样数分块, 与采样率标签无关),
+        # derived 模式应不同 (推导表系数与 48k 表不同)。
+        ch192 = chord(int(1.5 * sr), sr)
+        effect_pop = vivo_effects.resolve_effect("eq_pop")
+        out_nat, desc_nat, _tg = vivo_effects.apply_effect(
+            effect_pop, ch192, sr, eq_192k="native")
+        out_der, desc_der, _tg2 = vivo_effects.apply_effect(
+            effect_pop, ch192, sr, eq_192k="derived")
+        out_48k, _d48, _tg48 = vivo_effects.apply_effect(
+            effect_pop, ch192, 48000)
+        eq192n = eq_mod.graphic_eq_for_preset(
+            "POP", sample_rate=sr, eq_192k="native")
+        res["cases"]["eq192k:native"] = dict(
+            table_source_native=desc_nat.get("table_source"),
+            table_source_derived=desc_der.get("table_source"),
+            coeffs_native_eq_48k=(eq192n.coeffs == eq48.coeffs),
+            coeffs_derived_eq_48k=(eq192.coeffs == eq48.coeffs),
+            max_abs_diff_native_vs_48k_chain=float(
+                np.max(np.abs(out_nat - out_48k))),
+            max_abs_diff_derived_vs_48k_chain=float(
+                np.max(np.abs(out_der - out_48k))))
+        print(f"eq 192k native: coeffs_native_eq_48k="
+              f"{res['cases']['eq192k:native']['coeffs_native_eq_48k']}, "
+              f"max|diff| native vs 48k chain="
+              f"{res['cases']['eq192k:native']['max_abs_diff_native_vs_48k_chain']}, "
+              f"derived vs 48k chain="
+              f"{res['cases']['eq192k:native']['max_abs_diff_derived_vs_48k_chain']}",
+              flush=True)
+        # SWS/VBS 192k 全零表 -> 静音 (v0.5.0 已证实是原生行为:
+        # set_sample_rate 直乘索引、无 fallback, 见 sws.py/vbs.py 注释)
         for key in ("surround", "bass"):
             effect = vivo_effects.resolve_effect(key)
             out_c, desc, _tg = vivo_effects.apply_effect(effect, ch, sr)
@@ -267,6 +329,20 @@ def main(argv=None):
                 tables_all_zero=desc.get("tables_all_zero"))
             print(f"chain 192k {key}: "
                   f"{res['cases'][f'chain192k:{key}']}", flush=True)
+        # v0.5.0: acdb1 叠加在 192k 下也是 PEQ gain 0 → 静音 (与 96k 同理,
+        # update_parameter 0x1273f0 无 fallback), 不是 bypass。
+        fx192 = reverb_presets.ReverbEffect(
+            "concert_hall", sample_rate=sr, acdb1=3, total_gain=True)
+        out192a = fx192.process(ch)
+        d192 = fx192.describe()
+        res["cases"]["acdb1_192k"] = dict(
+            overlay=d192.get("peq_overlay"),
+            peak_3=metrics(out192a)["peak"],
+            silent_as_native=(metrics(out192a)["peak"] == 0.0
+                              and (d192.get("peq_overlay") or {}).get(
+                                  "overlay") == "applied_zero_gain_silence"))
+        print(f"acdb1 192k: overlay={d192.get('peq_overlay')}, "
+              f"peak_3={res['cases']['acdb1_192k']['peak_3']}", flush=True)
 
     def run_48k_regression():
         sr = 48000
@@ -274,6 +350,12 @@ def main(argv=None):
         imp = impulse(int(4 * sr))
         for key in ("concert_hall", "eq_pop", "voice", "bass", "surround",
                     "fivepone", "rotate", "hifi"):
+            if key in ("fivepone", "rotate", "hifi") and not fft_tables_ok \
+                    and args.allow_missing_fft_tables:
+                res["cases"][f"regression48k:{key}"] = dict(fft_skipped)
+                print(f"regression 48k {key}: SKIPPED (no fft_tables.npz)",
+                      flush=True)
+                continue
             effect = vivo_effects.resolve_effect(key)
             out, _d, _tg = vivo_effects.apply_effect(effect, ch, sr)
             m = metrics(out)

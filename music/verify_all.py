@@ -335,7 +335,81 @@ def test_graphic_eq_192k():
     return res
 
 
-def main():
+def test_peq_overlay_fallback():
+    """v0.5.0 新增: 96k/192k 参量 EQ 叠加 fallback 核查。
+
+    静态结论 (Ghidra): update_parameter (0x1273f0) 在 mode ∉ {3,5} 且
+    acdb[1] ∈ 1..22 时, 启用 PEQ (status=1) 并把 gain/系数从
+    0x134aec + sr_type*0x2a48 + (acdb1-1)*0x1ec 原样拷入, sr_type
+    直接乘、无钳制/fallback; 96k/192k 块全零 → gain 0、0 活跃段 →
+    parameter_equalizer_process_stereo (0x11dac4) 输出恒 0 (静音,
+    不是 bypass)。这里数值核对三点: (1) peq_overlay 在 96k/192k 下
+    返回 ParamEQPreset (不是 None), gain 0、0 段; (2) 音乐厅 +
+    acdb1=3 在 96k/192k 下输出峰值 0; (3) 48k 对照: 同样 acdb1=3
+    输出非零、与 acdb1=0 不同 (叠加确实发生)。
+    """
+    import eq as eq_mod
+    import reverb_presets as rev_mod
+    res = {}
+    for sr in (96000, 192000):
+        peq, info = eq_mod.peq_overlay(3, sr)
+        res[f"overlay_{sr}"] = info.get("overlay")
+        res[f"peq_is_preset_{sr}"] = peq is not None
+        res[f"peq_gain_{sr}"] = (peq.gain_l, peq.gain_r) if peq else None
+        res[f"peq_segments_{sr}"] = ([len(s) for s in peq.segs]
+                                     if peq else None)
+        sig = chord(int(1.5 * sr), sr)
+        out = rev_mod.ReverbEffect("concert_hall", sample_rate=sr,
+                                   acdb1=3, total_gain=True).process(sig)
+        res[f"hall_acdb1_peak_{sr}"] = float(np.max(np.abs(out)))
+    # 48k 对照: acdb1=3 应叠加 (输出不同且非零)
+    sr = 48000
+    sig48 = chord(int(1.5 * sr), sr)
+    a0 = rev_mod.ReverbEffect("concert_hall", sample_rate=sr,
+                              total_gain=True).process(sig48)
+    a1 = rev_mod.ReverbEffect("concert_hall", sample_rate=sr, acdb1=3,
+                              total_gain=True).process(sig48)
+    res["hall_acdb1_peak_48000"] = float(np.max(np.abs(a1)))
+    res["hall_acdb1_vs_0_max_abs_diff_48000"] = float(
+        np.max(np.abs(a0 - a1)))
+    checks = {
+        "overlay_is_zero_gain_silence_96k":
+            res["overlay_96000"] == "applied_zero_gain_silence",
+        "overlay_is_zero_gain_silence_192k":
+            res["overlay_192000"] == "applied_zero_gain_silence",
+        "peq_is_preset_96k": bool(res["peq_is_preset_96000"]),
+        "peq_is_preset_192k": bool(res["peq_is_preset_192000"]),
+        "peq_gain_zero_96k": res["peq_gain_96000"] == (0.0, 0.0),
+        "peq_gain_zero_192k": res["peq_gain_192000"] == (0.0, 0.0),
+        "peq_no_segments_96k": res["peq_segments_96000"] == [0, 0],
+        "peq_no_segments_192k": res["peq_segments_192000"] == [0, 0],
+        "hall_acdb1_silent_96k": res["hall_acdb1_peak_96000"] == 0.0,
+        "hall_acdb1_silent_192k": res["hall_acdb1_peak_192000"] == 0.0,
+        "hall_acdb1_audible_48k": res["hall_acdb1_peak_48000"] > 0.1,
+        "hall_acdb1_changes_48k":
+            res["hall_acdb1_vs_0_max_abs_diff_48000"] > 0.01,
+    }
+    res["checks"] = checks
+    res["all_ok"] = all(checks.values())
+    return res
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description="vivo 音乐全部音效统一验证")
+    ap.add_argument("--allow-missing-fft-tables", action="store_true",
+                    help="fft_tables.npz 缺失时 (CI 里没有 .so, 生成不了), "
+                         "把依赖它的音效 (fivepone/rotate/hifi) 记为 "
+                         "skipped 而不是 error; 本地有表时此开关无效")
+    args = ap.parse_args(argv)
+    # FFT 系数表 (fivepone/rotate/ultra 用) 是二进制文件, 不在仓库里;
+    # 缺表时相关音效跑不起来, 有开关就记 skipped, 没开关保持旧行为
+    # (run_effect 把 FileNotFoundError 记为 error)。
+    fft_tables_ok = (HERE / "fft_tables.npz").exists()
+    fft_skipped = {"skipped": "fft_tables.npz not available (binary table "
+                              "not in repo; regenerate with "
+                              "extract_fft_tables.py from your own "
+                              "libvivomusicvafx.so)"}
     results = {"generated_by": "verify_all.py",
                "note": "音乐厅 RT60 3.59 s @48k 沿用 ../replica/verification_results.json "
                        "的已有实测, 本次只复核; 其余数字为本次实测."
@@ -355,6 +429,17 @@ def main():
         keys += ["gramophone", "eq:POP", "eq:ROCK", "eq:CLASSIC"]
         for key in keys:
             print(f"[{sr} Hz] {key} ...", flush=True)
+            if key in ("fivepone", "rotate", "hifi") and not fft_tables_ok \
+                    and args.allow_missing_fft_tables:
+                effect = vivo_effects.resolve_effect(key)
+                r = {"effect": key, "name_zh": effect["name_zh"],
+                     "type": effect["type"], "mode": effect["mode"],
+                     "status": effect["status"], "sample_rate": sr,
+                     "seconds": 0.0}
+                r.update(fft_skipped)
+                all_res.append(r)
+                print(f"  -> SKIPPED (no fft_tables.npz)", flush=True)
+                continue
             r = run_effect(key, sr, sigs)
             all_res.append(r)
             print(f"  -> {json.dumps(r, ensure_ascii=False)[:300]}", flush=True)
@@ -398,6 +483,13 @@ def main():
     for k, v in eq192_res.items():
         print(f"  eq192k: {k}: {v}", flush=True)
 
+    # --- v0.5.0: 96k/192k 参量 EQ 叠加 fallback 专项 ---
+    print("=== peq overlay fallback (v0.5.0) ===", flush=True)
+    peq_res = test_peq_overlay_fallback()
+    results["peq_overlay_fallback"] = peq_res
+    for k, v in peq_res.items():
+        print(f"  peq_fb: {k}: {v}", flush=True)
+
     # 写出: 与已有的 verification_results.json 合并写入, 不覆盖别人
     # 的段 (v0.4.0 另一路 fivepone/rotate 的 verify_fft_fx.py 也写
     # 同一个文件, 键为 v040_tests / engine_self_check; 直接覆盖会
@@ -422,6 +514,9 @@ def main():
         sys.exit(1)
     if not eq192_res["all_ok"]:
         print("注意: 192k 图示 EQ 专项有未通过项, 见上面 checks")
+        sys.exit(1)
+    if not peq_res["all_ok"]:
+        print("注意: 参量 EQ 叠加 fallback 专项有未通过项, 见上面 checks")
         sys.exit(1)
 
 

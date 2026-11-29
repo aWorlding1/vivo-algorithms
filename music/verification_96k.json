@@ -11,7 +11,7 @@
         "rms": 0.193779,
         "clipped": 0
       },
-      "seconds": 4.4
+      "seconds": 6.5
     },
     "reverb96k:concert": {
       "peak": 0.496055,
@@ -23,7 +23,7 @@
         "rms": 0.206663,
         "clipped": 0
       },
-      "seconds": 5.1
+      "seconds": 5.9
     },
     "reverb96k:bathroom": {
       "peak": 0.364096,
@@ -35,7 +35,7 @@
         "rms": 0.192883,
         "clipped": 0
       },
-      "seconds": 5.1
+      "seconds": 5.7
     },
     "reverb96k:concert_hall": {
       "peak": 0.455556,
@@ -47,7 +47,7 @@
         "rms": 0.199442,
         "clipped": 0
       },
-      "seconds": 4.8
+      "seconds": 5.6
     },
     "reverb96k:gym": {
       "peak": 0.421356,
@@ -59,7 +59,7 @@
         "rms": 0.198363,
         "clipped": 0
       },
-      "seconds": 6.0
+      "seconds": 7.5
     },
     "reverb96k:library": {
       "peak": 0.499155,
@@ -71,7 +71,7 @@
         "rms": 0.207181,
         "clipped": 0
       },
-      "seconds": 5.1
+      "seconds": 7.4
     },
     "reverb96k:studio": {
       "peak": 0.466311,
@@ -83,7 +83,7 @@
         "rms": 0.194745,
         "clipped": 0
       },
-      "seconds": 4.6
+      "seconds": 6.1
     },
     "chain96k:eq_pop": {
       "peak": 0.651905,
@@ -91,7 +91,7 @@
       "clipped": 0,
       "impulse_peak": 0.24848,
       "impulse_rms": 0.000523,
-      "seconds": 1.1
+      "seconds": 1.4
     },
     "chain96k:voice": {
       "peak": 0.531606,
@@ -99,7 +99,7 @@
       "clipped": 0,
       "impulse_peak": 0.204419,
       "impulse_rms": 0.000436,
-      "seconds": 0.9
+      "seconds": 1.1
     },
     "chain96k:bass": {
       "peak": 0.333634,
@@ -107,7 +107,7 @@
       "clipped": 0,
       "impulse_peak": 0.12341,
       "impulse_rms": 0.000287,
-      "seconds": 4.8
+      "seconds": 5.2
     },
     "chain96k:surround": {
       "peak": 0.346562,
@@ -116,7 +116,7 @@
       "impulse_peak": 0.165354,
       "impulse_rms": 0.000398,
       "crossfeed_delay": 47,
-      "seconds": 7.0
+      "seconds": 7.7
     },
     "chain96k:vinyl": {
       "peak": 0.291299,
@@ -132,7 +132,7 @@
       "clipped": 0,
       "impulse_peak": 0.31885,
       "impulse_rms": 0.00076,
-      "seconds": 1.0
+      "seconds": 1.3
     },
     "chain96k:rotate": {
       "peak": 0.356754,
@@ -141,7 +141,7 @@
       "impulse_peak": 0.203297,
       "impulse_rms": 0.000604,
       "seconds_per_circle": 10.533333333333333,
-      "seconds": 1.3
+      "seconds": 1.4
     },
     "chain96k:hifi": {
       "peak": 0.695785,
@@ -154,7 +154,7 @@
         "rise_div": 37,
         "fall_div": 262
       },
-      "seconds": 1.0
+      "seconds": 1.3
     },
     "eq96k:POP": {
       "coeffs_same_as_48k": false,
@@ -180,12 +180,13 @@
       "overlay": {
         "acdb1": 3,
         "sample_rate": 96000,
-        "overlay": "bypass",
-        "reason": "preset block all zero (gain 0, all 60+60 coeffs 0); no fallback to 48k table (unconfirmed in native, see native-side.md §8.3)"
+        "overlay": "applied_zero_gain_silence",
+        "reason": "preset block all zero: native update_parameter (0x1273f0) still enables PEQ (status=1) and loads gain 0, so parameter_equalizer_process_stereo (0x11dac4) outputs silence ((gain*in)>>13 = 0, 0 active segments); no fallback to the 48k table (sr_type is used directly, no clamp branch)."
       },
-      "max_abs_diff_0_vs_3": 0.0,
+      "max_abs_diff_0_vs_3": 0.5981177401567406,
       "peak_0": 0.598118,
-      "peak_3": 0.598118
+      "peak_3": 0.0,
+      "silent_as_native": true
     },
     "acdb1_48k_control": {
       "overlay": {
@@ -235,6 +236,14 @@
         "125Hz_gain": 0.4619
       }
     },
+    "eq192k:native": {
+      "table_source_native": "48k table (native phone behaviour at 192k: the .so dispatcher falls back to the 48k branch for SampleRateType 3; --eq-192k native)",
+      "table_source_derived": "derived (gen_graphic_eq_192k.py, NOT an original .so table; native at 192k uses the 48k table)",
+      "coeffs_native_eq_48k": true,
+      "coeffs_derived_eq_48k": false,
+      "max_abs_diff_native_vs_48k_chain": 0.0,
+      "max_abs_diff_derived_vs_48k_chain": 0.41320347785949707
+    },
     "chain192k:surround": {
       "peak": 0.0,
       "rms": 0.0,
@@ -246,6 +255,16 @@
       "rms": 0.0,
       "clipped": 0,
       "tables_all_zero": true
+    },
+    "acdb1_192k": {
+      "overlay": {
+        "acdb1": 3,
+        "sample_rate": 192000,
+        "overlay": "applied_zero_gain_silence",
+        "reason": "preset block all zero: native update_parameter (0x1273f0) still enables PEQ (status=1) and loads gain 0, so parameter_equalizer_process_stereo (0x11dac4) outputs silence ((gain*in)>>13 = 0, 0 active segments); no fallback to the 48k table (sr_type is used directly, no clamp branch)."
+      },
+      "peak_3": 0.0,
+      "silent_as_native": true
     },
     "regression48k:concert_hall": {
       "peak": 0.697843,
@@ -289,5 +308,5 @@
       "clipped": 0
     }
   },
-  "total_seconds": 82.6
+  "total_seconds": 111.3
 }

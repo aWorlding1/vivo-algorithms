@@ -80,7 +80,8 @@ compressor_bass (compressor_bass_process.c 逐字转写, 含已验证的精确�
   python3 vbs.py input.wav output.wav [--sr 48000]
   (支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声/单声道 WAV;
   96 kHz 用 .so 里的 96k 分频系数表; 192 kHz 的分频表在 .so 里
-  全零, 按全零原样实现, 输出为静音, 见 __init__ 注释, 不用 48k 表冒充.)
+  全零, 按全零原样实现, 输出为静音——v0.5.0 已证实这是原生行为
+  (set_sample_rate 直乘索引, 无 fallback), 见 __init__ 注释.)
 """
 import argparse
 import json
@@ -296,11 +297,13 @@ class VirtualBass:
         sr_key = str(sample_rate)
         self.preset = tables["preset_entries"][sr_key]
         # 192k 注意: 预设条目 (clip/nld/origin/high-band/nld_band_param)
-        # 与 48k 相同 (native-side.md §4.3: 条目 1/2/3 完全相同), 但
-        # 分频表 (lp/hp/nld_lp/allpass, 20 个 int) 在 .so 里 sr3 位置
-        # 全零 (native-side.md §4.2/§8.3)。这里按全零原样实现: 全零
-        # biquad 输出恒为 0, 故 192k 下 VBS 输出为静音。是否 fallback
-        # 到 sr1 表未确认, 不编造, 也不用 48k 表冒充。
+        # 与 48k 相同 (native-side.md §4.3: 条目 1/2/3 完全相同, 已逐字节
+        # 核对), 但分频表 (lp/hp/nld_lp/allpass, 20 个 int) 在 .so 里
+        # sr3 位置全零。这里按全零原样实现: 全零 biquad 输出恒为 0, 故
+        # 192k 下 VBS 输出为静音。v0.5.0 已证实 native 无 fallback:
+        # virtual_bass_system_set_sample_rate (0x126930) 是
+        # param_2*0x14 直乘索引, 无分支; IIR_reinit 原样拷系数——
+        # 全零即原生静音 (与图示 EQ 分发器 192k 落到 48k 形成对比)。
         sets = tables["spectral_band_split"]["sets"][sr_key]
         self.tables_all_zero = all(
             c == 0 for k in ("lp", "hp", "nld_lp", "allpass")
@@ -332,8 +335,9 @@ class VirtualBass:
                     tables_all_zero=self.tables_all_zero,
                     tables_all_zero_note=(
                         "192k 时为 True: .so 里 sr3 的分频表全零, "
-                        "按全零原样实现, 输出为静音; 是否 fallback 到 "
-                        "sr1 表未确认 (native-side.md §8.3), 不编造。"
+                        "按全零原样实现, 输出为静音; v0.5.0 已证实 native "
+                        "无 fallback (set_sample_rate 直乘索引), 静音即"
+                        "原生行为。"
                         if self.tables_all_zero else None))
 
     def _process_block(self, audio, start: int, end: int, out):
