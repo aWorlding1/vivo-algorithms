@@ -5,8 +5,10 @@ Table layout (REPORT.md §3.1 / work/native-side.md §3.1,
 ``equalizer_set_param_index_44100/48000/96000.c``):
   Ghidra base 44.1 kHz 0x12eb80 -> file offset 0x2eb80
   Ghidra base 48 kHz   0x1303c0 -> file offset 0x303c0
-  (96 kHz base 0x131c00 exists in the .so but is out of scope here:
-  only 44.1 kHz / 48 kHz are extracted, matching the replica's sample rates.)
+  Ghidra base 96 kHz   0x131c00 -> file offset 0x31c00
+  (192 kHz: no table in the .so -- the 6200 bytes after the 96 kHz table
+  hold log strings and other data, not coefficients, and there is no
+  equalizer_set_param_index_192000 function; not extracted.)
   Ghidra addr = file offset + 0x100000.
   Per sample-rate table: 10 bands x 620 bytes.
   Per band: 31 rows x 20 bytes = 31 gain steps x 5 int32 coefficients.
@@ -42,7 +44,7 @@ from pathlib import Path
 SO_DEFAULT = "/home/hatch/workspace/rea-music-effects/work/apk/lib/arm64-v8a/libvivomusicvafx.so"
 
 # Ghidra base -> file offset (Ghidra addr = file offset + 0x100000).
-TABLE_OFFSETS = {44100: 0x2EB80, 48000: 0x303C0}
+TABLE_OFFSETS = {44100: 0x2EB80, 48000: 0x303C0, 96000: 0x31C00}
 BAND_STRIDE = 620          # 31 rows x 20 bytes
 ROW_STRIDE = 20            # 5 int32 coefficients
 N_BANDS = 10
@@ -152,7 +154,7 @@ def main() -> int:
     failures = self_check(table)
     out_path.write_text(json.dumps(table, indent=1))
     print(f"wrote {out_path} ({out_path.stat().st_size} bytes)")
-    for sr in ("44100", "48000"):
+    for sr in ("44100", "48000", "96000"):
         n = sum(len(b) for b in table["blocks"][sr]["bands"])
         print(f"  {sr} Hz: {N_BANDS} bands x {N_ROWS} rows = {n} rows of 5 int32")
     if failures:

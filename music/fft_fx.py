@@ -39,8 +39,13 @@ mode 7 ultra_freq, mode 9 rotate (3D 旋转).
 ``total_gain`` 暴露, 不在 process() 内应用: mode 6 = 0x2000,
 mode 7 = 0x2000, mode 9 = 0x1430/8192。
 
-只支持 44.1 kHz / 48 kHz (native 的 vafx_hp_effect_init 要求采样率在
-44050-48050 Hz 之间, 否则 bypass; 声道数必须为 2)。
+只支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz (声道数必须为 2)。
+FFT 点数 (fivepone 1024 / rotate 512 / ultra 512) 与 hop 是写死的
+采样数, 不随采样率变 (native-side.md §5.2-§5.4); ultra 的
+[0x2d]/[0x2e] slew 除数与 6000 Hz bin 号按 sr 公式算
+(rise = sr*100//256000, fall = sr*700//256000,
+bin6000 = int(512*6000/sr): 96k 下为 37/262/32, 192k 下为 75/525/16),
+fivepone/rotate 的系数表与采样率无关。
 
 用法:
   from fft_fx import Fivepone, UltraFreq, Rotate
@@ -208,10 +213,10 @@ class Fivepone(_BlockFftEngine):
 
     def __init__(self, sample_rate: int = 48000, tables=None,
                  tables_path=None):
-        if sample_rate not in (44100, 48000):
+        if sample_rate not in (44100, 48000, 96000, 192000):
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: native 的 vafx_hp_effect_init "
-                "要求 44050-48050 Hz, 否则 bypass (只支持 44.1k/48k)。")
+                f"采样率 {sample_rate} 不支持: FFT 音效只支持 "
+                "44.1k/48k/96k/192k。")
         self.sample_rate = sample_rate
         self.mode = 6
         self.total_gain = TOTAL_GAIN_MODE6  # 0x2000/8192 = 1.0, 不在 process 内应用
@@ -312,10 +317,10 @@ class Rotate(_BlockFftEngine):
 
     def __init__(self, sample_rate: int = 48000, tables=None,
                  tables_path=None):
-        if sample_rate not in (44100, 48000):
+        if sample_rate not in (44100, 48000, 96000, 192000):
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: native 的 vafx_hp_effect_init "
-                "要求 44050-48050 Hz, 否则 bypass (只支持 44.1k/48k)。")
+                f"采样率 {sample_rate} 不支持: FFT 音效只支持 "
+                "44.1k/48k/96k/192k。")
         self.sample_rate = sample_rate
         self.mode = 9
         self.total_gain = TOTAL_GAIN_MODE9  # 0x1430/8192, 不在 process 内应用
@@ -448,10 +453,10 @@ class UltraFreq(_BlockFftEngine):
 
     def __init__(self, sample_rate: int = 48000, tables=None,
                  tables_path=None):
-        if sample_rate not in (44100, 48000):
+        if sample_rate not in (44100, 48000, 96000, 192000):
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: native 的 vafx_hp_effect_init "
-                "要求 44050-48050 Hz, 否则 bypass (只支持 44.1k/48k)。")
+                f"采样率 {sample_rate} 不支持: FFT 音效只支持 "
+                "44.1k/48k/96k/192k。")
         self.sample_rate = sample_rate
         self.mode = 7
         self.total_gain = TOTAL_GAIN_MODE7  # 0x2000/8192 = 1.0, 不在 process 内应用

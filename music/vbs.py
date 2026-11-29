@@ -78,8 +78,9 @@ compressor_bass (compressor_bass_process.c 逐字转写, 含已验证的精确�
 
 用法:
   python3 vbs.py input.wav output.wav [--sr 48000]
-  (只支持 44.1 kHz / 48 kHz 立体声/单声道 WAV; native 的
-  vafx_hp_effect_init 要求采样率在 44050-48050 Hz 之间, 否则 bypass.)
+  (支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声/单声道 WAV;
+  96 kHz 用 .so 里的 96k 分频系数表; 192 kHz 的分频表在 .so 里
+  全零, 按全零原样实现, 输出为静音, 见 __init__ 注释, 不用 48k 表冒充.)
 """
 import argparse
 import json
@@ -102,8 +103,9 @@ TOTAL_GAIN_MODE2 = 0x1200 / Q13
 # 块峰值与目标增益都按 240 帧块算, 本实现同样按块切分.
 BLOCK_FRAMES = 240
 
-# 采样率 -> SampleRateType (vivo_hp_effect_set_sample_rate)
-SR_TYPE = {44100: 0, 48000: 1}
+# 采样率 -> SampleRateType (vivo_hp_effect_set_sample_rate):
+# 44100->0, 48000->1, 96000->2, 192000->3 (native-side.md §1.2)。
+SR_TYPE = {44100: 0, 48000: 1, 96000: 2, 192000: 3}
 
 # NLD 多项式表 (Ghidra 0x134120, 8 个 int; 见模块 docstring 的递推式)
 NLD_POLY = [123008, -511, 699050, -345, 310689, -288, 116508, -256]
@@ -285,20 +287,29 @@ class VirtualBass:
                  tables_json: Path | None = None):
         if sample_rate not in SR_TYPE:
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: native 的 vafx_hp_effect_init "
-                "要求 44050-48050 Hz, 否则 bypass (只支持 44.1k/48k)。")
+                f"采样率 {sample_rate} 不支持: VBS 表只覆盖 "
+                "44.1k/48k/96k/192k (SampleRateType 0..3)。")
         self.sample_rate = sample_rate
         # mode 2 总增益: 只暴露, process() 内不应用 (见模块 docstring)
         self.total_gain = TOTAL_GAIN_MODE2
         tables = load_vbs_tables(tables_json)
         sr_key = str(sample_rate)
         self.preset = tables["preset_entries"][sr_key]
+        # 192k 注意: 预设条目 (clip/nld/origin/high-band/nld_band_param)
+        # 与 48k 相同 (native-side.md §4.3: 条目 1/2/3 完全相同), 但
+        # 分频表 (lp/hp/nld_lp/allpass, 20 个 int) 在 .so 里 sr3 位置
+        # 全零 (native-side.md §4.2/§8.3)。这里按全零原样实现: 全零
+        # biquad 输出恒为 0, 故 192k 下 VBS 输出为静音。是否 fallback
+        # 到 sr1 表未确认, 不编造, 也不用 48k 表冒充。
+        sets = tables["spectral_band_split"]["sets"][sr_key]
+        self.tables_all_zero = all(
+            c == 0 for k in ("lp", "hp", "nld_lp", "allpass")
+            for c in sets[k])
         p = self.preset
         self.clip_level = p["clip_level"]
         self.nld_gain = p["nld_gain"] / Q13
         self.origin_gain = p["origin_gain"] / Q13
         self.high_band_gain = p["high_band_gain"] / Q13
-        sets = tables["spectral_band_split"]["sets"][sr_key]
         self.split = [SpectralBandSplit(sets["lp"], sets["hp"]),
                       SpectralBandSplit(sets["lp"], sets["hp"])]
         self.nld = NLD(p["clip_level"])
@@ -317,7 +328,13 @@ class VirtualBass:
                     total_gain=self.total_gain,
                     total_gain_applied_in_process=False,
                     nld_clip_level_float=self.nld.target,
-                    block_frames=BLOCK_FRAMES)
+                    block_frames=BLOCK_FRAMES,
+                    tables_all_zero=self.tables_all_zero,
+                    tables_all_zero_note=(
+                        "192k 时为 True: .so 里 sr3 的分频表全零, "
+                        "按全零原样实现, 输出为静音; 是否 fallback 到 "
+                        "sr1 表未确认 (native-side.md §8.3), 不编造。"
+                        if self.tables_all_zero else None))
 
     def _process_block(self, audio, start: int, end: int, out):
         """处理 [start, end) 一块 (240 帧): 逐采样链路 + 块内 compressor."""
@@ -390,7 +407,7 @@ def write_wav(path: Path, sr: int, audio: np.ndarray) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="vivo 音乐「超重低音」mode 2 VBS 虚拟低音 Python 复现")
-    ap.add_argument("input", help="输入 WAV (44.1k/48k, 单声道或立体声)")
+    ap.add_argument("input", help="输入 WAV (44.1k/48k/96k/192k, 单声道或立体声)")
     ap.add_argument("output", help="输出 WAV (16-bit 立体声)")
     ap.add_argument("--sr", type=int, default=None, help="采样率 (默认用输入 WAV 的采样率)")
     ap.add_argument("--apply-total-gain", action="store_true",

@@ -7,7 +7,7 @@ Python replicas of the audio and image algorithms in vivo Gallery and vivo Music
 All parameters were recovered by static reverse engineering (Androguard + Ghidra),
 for learning the algorithms only.
 
-当前版本：**v0.2.0**（见 `CHANGELOG.md`）。
+当前版本：**v0.3.0**（见 `CHANGELOG.md`）。
 
 ## 目录
 
@@ -23,18 +23,21 @@ python3 music/vivo_effects.py --effect <音效名/类型号> input.wav output.wa
 python3 music/vivo_effects.py --list   # 看 16 个音效的状态
 ```
 
-只支持 44.1k / 48kHz 立体声 WAV。依赖只有 numpy。
+支持 44.1k / 48k / 96k / 192kHz 立体声 WAV（96k 用 `.so` 里的真 96k
+系数表；192k 图示 EQ 无表会拒绝，SWS/VBS 读全零表输出静音，见
+`music/README.md`）。依赖只有 numpy。
 
 | 状态 | 音效 |
 |---|---|
-| ✅ 已实现 9 个 | 全景环绕（SWS）、清澈人声（本地版）、超重低音（本地版）、KTV / 演唱会 / 浴室 / 音乐厅 / 健身房 / 图书馆（6 个混响预设） |
-| ⚠️ 部分实现 3 个 | 黑胶唱片（lofi 近似）、5.1全景（fivepone 引擎，声道映射未证实）、3D旋转（rotate 引擎，一圈约 21.07s） |
-| ❌ 无法复现 4 个 | HiFi现场、民谣、古风、录音棚——参数在服务端，APK 里没有，CLI 会直接拒绝，不编造参数 |
+| ✅ 已实现 16 个 | 全部 16 个音效都有参数、都能跑：全景环绕、清澈人声、超重低音、KTV / 演唱会 / 浴室 / 音乐厅 / 健身房 / 图书馆 / 录音棚（7 个混响预设）、HiFi现场（ultra）、黑胶唱片（lofi）、5.1全景（fivepone）、3D旋转（rotate）、民谣 / 古风（图示 EQ） |
+| ⚠️ 仍有未证实处 | 5.1全景的 T2/T3 声道映射、3D旋转的转角设计意图、黑胶唱片是否走 gramophone 链 |
 
-音乐厅实测（48kHz）：RT60 3.59s；6 个混响预设 RT60：KTV 2.00、演唱会 2.39、
-浴室 0.74、音乐厅 3.59、健身房 0.90、图书馆 0.91 秒。
-验证：`python3 music/verify_all.py`，32 个用例 + 9 项 dynamics 专项全通过
-（见 `music/verification_results.json`）。
+音乐厅实测（48kHz）：RT60 3.59s；7 个混响预设 RT60：KTV 2.00、演唱会 2.39、
+浴室 0.74、音乐厅 3.59、健身房 0.90、图书馆 0.91、录音棚 0.92 秒。
+96k 下混响 RT60 正好减半（音乐厅 1.80s）。
+验证：`python3 music/verify_all.py`，40 个用例 + 9 项 dynamics 专项全通过
+（见 `music/verification_results.json`）；96k/192k 见
+`python3 music/verify_96k.py --root music --out music/verification_96k.json`。
 
 v0.2.0 起链路默认过压缩器 + 平滑音量（`music/dynamics.py`，按 Ghidra
 反编译 + 机器码实测转写，置信度约 90%）：峰值跟随器限幅、3 块增益取最小、
@@ -61,13 +64,16 @@ v0.1.0 轻（压缩器前视延迟 + 启动淡入，是 native 行为，不是 b
 
 ## 已知不完整
 
-- `acdb[1]`（是否叠加参量 EQ 预设）未知，默认 0；需系统侧数据（真实的
-  `GET https://music.vivo.com.cn/member/soundeffect/list.do` 响应或 SP
-  缓存的 `ae_list` JSON）。
-- 4 个服务端音效（HiFi现场、民谣、古风、录音棚）无参数，CLI 拒绝，不编造。
-- 96k / 192k 不支持。
+- `acdb[1]`（是否叠加参量 EQ 预设）未知，默认 0；需系统侧数据。
+  96k/192k 下预设块全零，叠加按 bypass 实现（未确认 native 是否
+  fallback，见 `music/eq.py` 的 `peq_overlay` 注释）。
+- 192k：图示 EQ 在 `.so` 里没有系数表，做不了；SWS/VBS 的 sr3 表
+  全零，输出为静音（按全零原样实现，不编造 fallback）。
+- SVC（smart_volume_control）在全部 16 个预设里恒为 0、从来不运行；
+  v0.3.0 起有按反编译转写的备用模块 `music/svc.py`（默认关闭，
+  `--svc` 可显式打开，仅供研究）。
 - 压缩器转写置信度约 90%（见 `CHANGELOG.md` v0.2.0）：平滑音量状态机
-  里 state<2 分支的 `当前值:=0x2000` 意图未确认；SVC 恒为 0 不运行。
+  里 state<2 分支的 `当前值:=0x2000` 意图未确认。
 
 ## License
 

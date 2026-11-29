@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vivo-algorithms"
-version = "0.2.0"
+version = "0.3.0"
 description = "Python replicas of vivo Music sound effects and vivo Gallery image algorithms, reverse-engineered from the vivo APKs (for learning the algorithms only)"
 readme = "README.md"
 license = { text = "MIT" }

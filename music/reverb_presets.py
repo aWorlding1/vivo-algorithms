@@ -38,8 +38,11 @@ DSP 元件 (LowpassComb / Allpass / DCBlocker / Reverb) 是从
   python3 reverb_presets.py input.wav output.wav --params 4096,4096,2730,0,8192,127
   python3 reverb_presets.py input.wav output.wav --acdb1 3 --vafx-so libvivomusicvafx.so
 
-只支持 44.1 kHz / 48 kHz 立体声 WAV (native 的 vafx_hp_effect_init
-要求采样率在 44050-48050 Hz 之间, 否则 bypass; 声道数必须为 2).
+只支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声 WAV。
+混响本体的延迟是写死的采样数, 不随采样率变 (native-side.md §2.2),
+所以采样率越高, 同样的延迟对应的时间越短, RT60 会变短, 实测见
+verify_96k.py。acdb[1] 叠加: 96k/192k 的预设块全零, 按 bypass
+实现 (见 eq.peq_overlay 的注释与 native-side.md §8.3)。
 """
 import argparse
 import json
@@ -48,6 +51,8 @@ import wave
 from pathlib import Path
 
 import numpy as np
+
+import eq as eq_mod
 
 Q13 = 8192.0
 
@@ -78,6 +83,13 @@ REVERB_PRESETS = {
         name_zh="图书馆", name_en="Library", type=9,
         params=(3294, 7052, 1140, 5152, 8192, 704),
         param_string="9;4;0;3294,7052,1140,5152,8192,704,"),
+    # 录音棚 (type 300, 服务端 list.do 响应 2026-11-29:
+    #   params "593,552,400,4813,7764,1669,"、type=1 -> mode 4 混响。
+    #   roomsize 593 是 7 个混响预设里最小的, feedback 最低。)
+    "studio": dict(
+        name_zh="录音棚", name_en="Recording studio", type=300,
+        params=(593, 552, 400, 4813, 7764, 1669),
+        param_string="300;4;0;593,552,400,4813,7764,1669,"),
     # 混响 init 默认值 (native-side.md §2.4), 仅作对照, 不是某个音效的预设.
     "default": dict(
         name_zh="默认值", name_en="default", type=None,
@@ -92,6 +104,7 @@ _PRESET_ALIASES = {
     "Concert hall": "concert_hall", "concert_hall": "concert_hall",
     "健身房": "gym", "Gym": "gym", "gym": "gym",
     "图书馆": "library", "Library": "library", "library": "library",
+    "录音棚": "studio", "Recording studio": "studio", "studio": "studio",
     "default": "default",
 }
 
@@ -267,24 +280,20 @@ def resolve_preset(name: str) -> str:
 
 
 def _load_peq(acdb1: int, sample_rate: int, peq_json, vafx_so):
-    """acdb[1] 叠加用的参量 EQ: 复用 ../replica/concert_hall.py 的加载逻辑.
+    """acdb[1] 叠加用的参量 EQ: 复用本目录 eq.py 的加载逻辑。
 
-    只在 acdb1 != 0 时调用; 找不到 replica 目录或预设表时报明错,
-    不静默跳过 (叠加与否会改变输出, 不能含糊).
+    只在 acdb1 != 0 时调用。96k/192k 的预设块全零时返回 None
+    (bypass, 见 eq.peq_overlay), 调用方跳过该级, 不静默用 48k 表冒充。
+    --vafx-so 路径需要 replica 的 extract_peq, 本副本不带, 给明错。
     """
-    replica_dir = Path(__file__).resolve().parent.parent / "replica"
-    if str(replica_dir) not in sys.path:
-        sys.path.insert(0, str(replica_dir))
-    try:
-        from concert_hall import ParamEQ, load_peq_presets
-    except ImportError as e:
+    if vafx_so is not None:
         raise RuntimeError(
-            "acdb1 != 0 需要 ../replica/concert_hall.py 的 ParamEQ 与预设表 "
-            f"(peq_presets.json 或 --vafx-so), 但加载失败: {e}") from e
-    presets = load_peq_presets(
-        Path(peq_json) if peq_json else None,
-        Path(vafx_so) if vafx_so else None)
-    return ParamEQ(presets[sample_rate][acdb1 - 1])
+            "--vafx-so 需要 replica/extract_peq.py, 本副本不带该文件; "
+            "请用本地 peq_presets.json (默认) 或 --peq-json 指定。")
+    peq, info = eq_mod.peq_overlay(
+        acdb1, sample_rate,
+        Path(peq_json) if peq_json else None)
+    return peq, info
 
 
 class ReverbEffect:
@@ -298,10 +307,10 @@ class ReverbEffect:
     def __init__(self, preset_name: str = "concert_hall", sample_rate: int = 48000,
                  acdb1: int = 0, total_gain: bool = True,
                  peq_json: Path | None = None, vafx_so: Path | None = None):
-        if sample_rate not in (44100, 48000):
+        if sample_rate not in (44100, 48000, 96000, 192000):
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: native 的 vafx_hp_effect_init "
-                "要求 44050-48050 Hz, 否则 bypass (只支持 44.1k/48k)。")
+                f"采样率 {sample_rate} 不支持: 混响只支持 "
+                "44.1k/48k/96k/192k (延迟是写死的采样数, 不随采样率变)。")
         self.preset_key = resolve_preset(preset_name)
         self.preset = REVERB_PRESETS[self.preset_key]
         self.sample_rate = sample_rate
@@ -312,10 +321,12 @@ class ReverbEffect:
             ("roomsize", "damp", "wet", "dry", "width", "gain"),
             self.preset["params"]))
         self.peq = None
+        self.peq_info = None
         if acdb1 != 0:
             if not 1 <= acdb1 <= 22:
                 raise ValueError(f"acdb[1] 预设号须在 1..22, 得到 {acdb1}")
-            self.peq = _load_peq(acdb1, sample_rate, peq_json, vafx_so)
+            self.peq, self.peq_info = _load_peq(
+                acdb1, sample_rate, peq_json, vafx_so)
         self.reverb = Reverb(self.params)
 
     def describe(self) -> dict:
@@ -326,6 +337,8 @@ class ReverbEffect:
                  sample_rate=self.sample_rate, acdb1=self.acdb1,
                  params=self.params, derived=self.reverb.derived(),
                  total_gain=self.total_gain)
+        if self.peq_info is not None:
+            d["peq_overlay"] = self.peq_info
         if self.peq is not None:
             d["peq_segments"] = [len(s) for s in self.peq.segs]
         return d
@@ -395,7 +408,7 @@ def parse_params(text: str) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="vivo 音乐 mode 4 混响 (6 个本地预设)")
-    ap.add_argument("input", help="输入 WAV (44.1k/48k, 单声道或立体声)")
+    ap.add_argument("input", help="输入 WAV (44.1k/48k/96k/192k, 单声道或立体声)")
     ap.add_argument("output", help="输出 WAV (16-bit 立体声)")
     ap.add_argument("--preset", default="concert_hall",
                     help="预设: ktv/concert/bathroom/concert_hall/gym/library/default, "
@@ -410,15 +423,21 @@ def main(argv=None) -> int:
                     help="关掉压缩器 + 平滑音量, 改乘总增益标量 0.797 (v0.1.0 做法, 供对照)")
     ap.add_argument("--no-smooth", action="store_true",
                     help="关掉平滑音量 (只留压缩器; 启动淡入消失, 供对照)")
-    ap.add_argument("--peq-json", default=None, help="参量 EQ 预设表 JSON (默认 ../replica/peq_presets.json)")
+    ap.add_argument("--peq-json", default=None, help="参量 EQ 预设表 JSON (默认本目录 peq_presets.json)")
     ap.add_argument("--vafx-so", default=None, help="从 libvivomusicvafx.so 直接读预设表")
     args = ap.parse_args(argv)
 
     use_dynamics = not args.no_total_gain and not args.no_dynamics
+    # 先读 WAV 再建效果器: acdb[1] 叠加的预设块按输入采样率选
+    # (96k 输入若先按默认 48k 建, 会错用 48k 预设块)。
+    sr, audio = read_wav(Path(args.input))
+    if sr not in (44100, 48000, 96000, 192000):
+        raise ValueError(f"采样率 {sr} 不支持, 只支持 44.1k/48k/96k/192k")
     # 动态段开时总增益不在 process() 内乘, 而是作为压缩器的 volume
     # (0x1980) 由 apply_dynamics 应用, 与 vivo_effects.py 的做法一致;
     # 动态段关时恢复 v0.1.0 的做法 (process() 内乘标量)。
-    fx = ReverbEffect(preset_name=args.preset, acdb1=args.acdb1,
+    fx = ReverbEffect(preset_name=args.preset, sample_rate=sr,
+                      acdb1=args.acdb1,
                       total_gain=(not use_dynamics and not args.no_total_gain),
                       peq_json=Path(args.peq_json) if args.peq_json else None,
                       vafx_so=Path(args.vafx_so) if args.vafx_so else None)
@@ -426,10 +445,6 @@ def main(argv=None) -> int:
         # 自定义参数时仍用同一 Reverb 本体, 只换 6 个数
         fx.params = parse_params(args.params)
         fx.reverb = Reverb(fx.params)
-    sr, audio = read_wav(Path(args.input))
-    fx.sample_rate = sr
-    if sr not in (44100, 48000):
-        raise ValueError(f"采样率 {sr} 不支持, 只支持 44.1k/48k")
     print(json.dumps(fx.describe(), indent=2, ensure_ascii=False))
     out = fx.process(audio)
     if use_dynamics:

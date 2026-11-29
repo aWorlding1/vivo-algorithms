@@ -55,8 +55,10 @@ Butterworth 实现 (见下 "转写对照"):
 rand() 不同, 但统计特性相同; seed 固定 (默认 0) 保证验证可复现。
 每块的抽取顺序与 native 一致: 先整块的噪声 (每采样 12 次), 再两次爆音高斯值。
 
-只支持 44.1 kHz / 48 kHz 立体声 (n, 2) float64 输入
-(native 的 vafx_hp_effect_init 要求 44050-48050 Hz, 否则 bypass)。
+只支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声 (n, 2) float64 输入。
+Butterworth 滤波器按 fs 参数设计, 采样率只改变频率标度, 无查表;
+800-10000 Hz 音乐带通与 300 Hz 噪声低通在 96k/192k 下照常用同一
+Hz 值。爆音与噪声的块结构 (240 帧/块) 是采样数, 不随采样率变。
 """
 import argparse
 import json
@@ -170,10 +172,10 @@ class Lofi:
 
     def __init__(self, sample_rate: int = 48000, seed: int | None = 0,
                  noise_lowpass_hz: float = NOISE_LOWPASS_HZ):
-        if sample_rate not in (44100, 48000):
+        if sample_rate not in (44100, 48000, 96000, 192000):
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: native 的 vafx_hp_effect_init "
-                "要求 44050-48050 Hz, 否则 bypass (只支持 44.1k/48k)。")
+                f"采样率 {sample_rate} 不支持: lofi 只支持 "
+                "44.1k/48k/96k/192k。")
         self.sample_rate = sample_rate
         self.seed = 0 if seed is None else seed
         self.noise_lowpass_hz = float(noise_lowpass_hz)
@@ -294,7 +296,7 @@ def write_wav(path: Path, sr: int, audio: np.ndarray) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="vivo 音乐 lofi (mode 8) Python 复现")
-    ap.add_argument("input", help="输入 WAV (44.1k/48k, 单声道或立体声)")
+    ap.add_argument("input", help="输入 WAV (44.1k/48k/96k/192k, 单声道或立体声)")
     ap.add_argument("output", help="输出 WAV (16-bit 立体声)")
     ap.add_argument("--seed", type=int, default=0, help="随机种子 (默认 0, 可复现)")
     ap.add_argument("--noise-lowpass-hz", type=float, default=NOISE_LOWPASS_HZ,

@@ -27,8 +27,12 @@
     不应用总增益, 链路在这里乘一次 (见 apply_effect 的 dynamics=False 分支)。
   - Lofi 总增益 1.0; Gramophone 无 mode, 无总增益.
 
-只支持 44.1 kHz / 48 kHz 立体声 WAV (native 的 vafx_hp_effect_init
-要求采样率在 44050-48050 Hz 之间, 否则 bypass; 声道数必须为 2).
+只支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声 WAV
+(采样率按 SampleRateType 查表, native-side.md §1.2)。
+192 kHz 的限制见各模块: 图示 EQ 无表, 拒绝; SWS/VBS 读全零表,
+输出为静音; 参量 EQ 预设叠加全零, bypass; 其余模块按写死采样数
+(混响延迟、FFT 点数、240 帧块、1920 采样前视) 照常工作, 时间量
+随采样率缩短。
 
 用法:
   python3 vivo_effects.py --list
@@ -37,7 +41,8 @@
   python3 vivo_effects.py --effect concert_hall input.wav output.wav
   python3 vivo_effects.py --effect 流行 input.wav output.wav   # mode 5 图示 EQ 预设
   python3 vivo_effects.py --effect ktv --acdb1 3 input.wav output.wav
-  python3 vivo_effects.py --effect 黑胶唱片 input.wav output.wav  # lofi 近似, 见 README
+  python3 vivo_effects.py --effect 黑胶唱片 input.wav output.wav  # mode 8 lofi, 服务端参数已拿到
+  python3 vivo_effects.py --effect 民谣 input.wav output.wav        # mode 5 图示 EQ, 服务端参数已拿到
 """
 import argparse
 import json
@@ -48,6 +53,7 @@ from pathlib import Path
 import numpy as np
 
 import dynamics as dyn_mod
+import svc as svc_mod
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -63,6 +69,10 @@ import vbs as vbs_mod
 
 Q13 = 8192.0
 
+# 采样率 -> SampleRateType (vivo_hp_effect_set_sample_rate):
+# 44100->0, 48000->1, 96000->2, 192000->3 (native-side.md §1.2)。
+SR_TYPE = {44100: 0, 48000: 1, 96000: 2, 192000: 3}
+
 # --------------------------------------------------------------------------
 # 16 个音效总表 (REPORT §4; 本地已知的写实数, 服务端未知的写"未知")
 # status: implemented = 本地参数 + 引擎都已实现; partial = 引擎已实现但该音效
@@ -76,34 +86,38 @@ EFFECTS = [
          builder="sws", note="SWS 声场展宽, 写死值见 REPORT §3.3"),
     dict(key="voice", name_zh="清澈人声", name_en="Clear voice",
          type=3, mode=3, status="implemented", param_string="3;3;0;",
-         builder="peq_mode3", note="本地版 type 3; 服务端版 type 104 参数未知, 见下"),
+         builder="peq_mode3", note="本地版 type 3; 服务端版 type 104 params \"3\" -> mode 3, 与本地版相同"),
     dict(key="hifi", name_zh="HiFi现场", name_en="Live Hi-Fi",
-         type=101, mode=None, status="unknown", param_string=None,
-         builder=None, note="服务端类型, params 未拿到; 本地只有名字与图标, mode 未证实"),
+         type=101, mode=7, status="implemented", param_string="101;7;0;7",
+         builder="ultra", note="服务端 list.do 2026-11-29: params \"7\" -> mode 7 ultra_freq "
+         "(最高 bin 追踪 + 镜像/前向谱平铺 + -50 dB 斜坡, 见 fft_fx.py)"),
     dict(key="vinyl", name_zh="黑胶唱片", name_en="Turntable",
-         type=102, mode=None, status="partial", param_string=None,
-         builder="lofi", note="服务端类型, params 未拿到; 近似: mode 8 lofi (带限+噪声+爆音). "
-         "gramophone 链另见 --effect gramophone, 其调用关系未证实"),
+         type=102, mode=8, status="implemented", param_string="102;8;0;8",
+         builder="lofi", note="服务端 list.do 2026-11-29: params \"8\" -> mode 8 lofi "
+         "(带限+噪声+爆音)。gramophone 链另见 --effect gramophone, 其调用关系未证实"),
     dict(key="folk", name_zh="民谣", name_en="Folk",
-         type=400, mode=None, status="unknown", param_string=None,
-         builder=None, note="服务端类型, params 未拿到; 候选 mode 3 参量 EQ, 无参数证据"),
+         type=400, mode=5, status="implemented", param_string="400;5;0;-6,-3,-3,-2,2,0,3,2,2,0,",
+         builder="graphic_eq_idxs:-6,-3,-3,-2,2,0,3,2,2,0",
+         note="服务端 list.do 2026-11-29: params 含逗号 -> mode 5 图示 EQ, 10 段增益即 params 本身"),
     dict(key="ancient", name_zh="古风", name_en="Antiquity",
-         type=401, mode=None, status="unknown", param_string=None,
-         builder=None, note="服务端类型, params 未拿到; 候选 mode 3 参量 EQ, 无参数证据"),
+         type=401, mode=5, status="implemented", param_string="401;5;0;-5,-5,0,3,3,0,-2,4,0,-3,",
+         builder="graphic_eq_idxs:-5,-5,0,3,3,0,-2,4,0,-3",
+         note="服务端 list.do 2026-11-29: params 含逗号 -> mode 5 图示 EQ, 10 段增益即 params 本身"),
     dict(key="fivepone", name_zh="5.1全景", name_en="5.1 Panoramic",
-         type=100, mode=6, status="partial", param_string=None,
-         builder="fivepone", note="服务端类型, params 未拿到; mode 6 推断 (fivepone 引擎已实现, "
-         "但 T2/T3 对应哪几个 5.1 虚拟声道未证实, 见 fft_fx.py)"),
+         type=100, mode=6, status="implemented", param_string="100;6;0;6",
+         builder="fivepone", note="服务端 list.do 2026-11-29: params \"6\" -> mode 6 fivepone "
+         "(引擎已实现; 但 T2/T3 对应哪几个 5.1 虚拟声道未证实, 见 fft_fx.py)"),
     dict(key="bass", name_zh="超重低音", name_en="Mega bass",
          type=2, mode=2, status="implemented", param_string="2;2;0;",
-         builder="vbs", note="本地版 type 2; 服务端版 type 103 参数可能不同, 未拿到"),
+         builder="vbs", note="本地版 type 2; 服务端版 type 103 params \"2\" -> mode 2, 与本地版相同"),
     dict(key="rotate", name_zh="3D旋转", name_en="3D Rotation",
-         type=105, mode=9, status="partial", param_string=None,
-         builder="rotate", note="服务端类型, params 未拿到; mode 9 推断 (rotate 引擎已实现, "
-         "旋转角设计意图未证实; 一圈约 21.07 s @48k)"),
+         type=105, mode=9, status="implemented", param_string="105;9;0;9",
+         builder="rotate", note="服务端 list.do 2026-11-29: params \"9\" -> mode 9 rotate "
+         "(旋转角设计意图未证实; 一圈约 21.07 s @48k)"),
     dict(key="studio", name_zh="录音棚", name_en="Recording studio",
-         type=300, mode=None, status="unknown", param_string=None,
-         builder=None, note="服务端类型, params 未拿到; mode 未证实 (可能为小混响 + 干声为主的 EQ, 无证据)"),
+         type=300, mode=4, status="implemented", param_string="300;4;0;593,552,400,4813,7764,1669,",
+         builder="reverb:studio", note="服务端 list.do 2026-11-29: type=1 -> mode 4 混响, "
+         "6 个数 593,552,400,4813,7764,1669; roomsize 最小, feedback 最低"),
     dict(key="ktv", name_zh="KTV", name_en="KTV",
          type=4, mode=4, status="implemented", param_string="4;4;0;5447,4523,1242,4551,6702,1536,",
          builder="reverb:ktv", note="混响 5447,4523,1242,4551,6702,1536; feedback 0.895"),
@@ -219,6 +233,10 @@ def build_effect(effect: dict, sample_rate: int, acdb1: int = 0, seed: int = 0):
         preset = b.split(":", 1)[1]
         m = eq_mod.graphic_eq_for_preset(preset, sample_rate)
         return m, m.total_gain, 0x2000, m.describe()
+    if b and b.startswith("graphic_eq_idxs:"):
+        idxs = [int(v) for v in b.split(":", 1)[1].split(",")]
+        m = eq_mod.graphic_eq_for_idxs(idxs, sample_rate)
+        return m, m.total_gain, 0x2000, m.describe()
     if b and b.startswith("reverb:"):
         preset = b.split(":", 1)[1]
         m = reverb_presets.ReverbEffect(
@@ -245,13 +263,17 @@ def build_effect(effect: dict, sample_rate: int, acdb1: int = 0, seed: int = 0):
 
 def apply_effect(effect: dict, audio: np.ndarray, sample_rate: int,
                  acdb1: int = 0, seed: int = 0, dynamics: bool = True,
-                 smooth: bool = True) -> tuple:
+                 smooth: bool = True, svc: bool = False) -> tuple:
     """跑一个音效, 返回 (output, describe_dict, total_gain_applied)。
     dynamics=True (默认): 模块输出 -> compressor (volume = 该 mode 的
     compressor volume, Q13) -> smooth_volume (启动淡入, 除非 smooth=False)。
     dynamics=False: v0.1.0 做法, 模块输出直接乘总增益标量, 不过压缩器
     和平滑音量。total_gain_applied 是链路乘/用的总增益 (dynamics 开时
-    它已含在压缩器里, 这里返回它供调用方记录, 不再另乘)。"""
+    它已含在压缩器里, 这里返回它供调用方记录, 不再另乘)。
+    svc=True: 在模块输出与压缩器之间 (native core_process 顺序: rotate
+    之后、compressor 之前) 再过一遍 smart_volume_control。默认 False,
+    因为 SVC 在全部 16 个预设里恒为 0、从来不运行 (见 svc.py);
+    只供以后研究用, 性能慢 (逐采样 Python int 循环), 长音频慎用。"""
     if effect["status"] == "unknown":
         raise ValueError(
             f"音效 {effect['name_zh']} (type {effect['type']}) 无法复现: "
@@ -260,6 +282,11 @@ def apply_effect(effect: dict, audio: np.ndarray, sample_rate: int,
             "(或 SP 里缓存的 ae_list JSON), 拿到它的 params 字符串。")
     module, total_gain, volume_q13, desc = build_effect(effect, sample_rate, acdb1, seed)
     out = module.process(audio)
+    if svc:
+        out = svc_mod.apply_svc(out, enabled=True,
+                                sample_rate_type=SR_TYPE[sample_rate])
+        desc = dict(desc, svc=dict(enabled=True,
+                                    sample_rate_type=SR_TYPE[sample_rate]))
     if dynamics:
         out = dyn_mod.apply_dynamics(out, volume_q13=volume_q13, smooth=smooth)
         desc = dict(desc, dynamics=dict(compressor_volume_q13=volume_q13,
@@ -322,7 +349,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="vivo 音乐全部音效 Python 复现 (统一入口)")
     ap.add_argument("--effect", "-e", default=None, help="音效名/中文名/type 号, 如 音乐厅 / 7 / ktv / eq:POP")
     ap.add_argument("--list", action="store_true", help="列出 16 个音效总表")
-    ap.add_argument("input", nargs="?", help="输入 WAV (44.1k/48k, 单声道或立体声)")
+    ap.add_argument("input", nargs="?", help="输入 WAV (44.1k/48k/96k/192k, 单声道或立体声)")
     ap.add_argument("output", nargs="?", help="输出 WAV (16-bit 立体声)")
     ap.add_argument("--acdb1", type=int, default=0,
                     help="mode 1/2/4 时是否叠加参量 EQ 预设 (0=不叠加, 默认; 1..22=叠加该预设; "
@@ -337,6 +364,10 @@ def main(argv=None) -> int:
     ap.add_argument("--smooth", action="store_true",
                     help="打开平滑音量 (默认就是开的, 与 --no-smooth 相反)")
     ap.add_argument("--seed", type=int, default=0, help="lofi 噪声/爆音随机种子 (默认 0)")
+    ap.add_argument("--svc", action="store_true",
+                    help="在模块与压缩器之间再过一遍 smart_volume_control "
+                         "(默认关: SVC 在全部 16 个预设里恒为 0, 见 svc.py; "
+                         "只供研究, 逐采样循环很慢)")
     args = ap.parse_args(argv)
 
     if args.list:
@@ -353,16 +384,15 @@ def main(argv=None) -> int:
         return 2
 
     sr, audio = read_wav(Path(args.input))
-    if sr not in (44100, 48000):
-        print(f"采样率 {sr} 不支持: native 的 vafx_hp_effect_init 要求 44050-48050 Hz, "
-              "否则 bypass (只支持 44.1k/48k)。")
+    if sr not in (44100, 48000, 96000, 192000):
+        print(f"采样率 {sr} 不支持: 只支持 44.1k/48k/96k/192k。")
         return 2
 
     use_dynamics = not args.no_total_gain and not args.no_dynamics
     use_smooth = use_dynamics and not args.no_smooth
     out, desc, tg_applied = apply_effect(
         effect, audio, sr, acdb1=args.acdb1, seed=args.seed,
-        dynamics=use_dynamics, smooth=use_smooth)
+        dynamics=use_dynamics, smooth=use_smooth, svc=args.svc)
 
     clipped = write_wav(Path(args.output), sr, out)
     print(json.dumps(dict(effect={k: effect[k] for k in

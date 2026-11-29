@@ -57,8 +57,10 @@ biquad 系数. 本脚本全部用 float64 转写, 只在 WAV 读写时做 int16 
 
 用法:
   python3 sws.py input.wav output.wav [--sr 48000]
-  (只支持 44.1 kHz / 48 kHz 立体声/单声道 WAV; native 的
-  vafx_hp_effect_init 要求采样率在 44050-48050 Hz 之间, 否则 bypass.)
+  (支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声/单声道 WAV;
+  96 kHz 用 .so 里的 96k 系数表, crossfeed 延迟查表 47 样本;
+  192 kHz 的 IIR 系数表在 .so 里全零, 按全零原样实现, 输出为
+  静音, 见 __init__ 注释, 不用 48 kHz 表冒充.)
 """
 import argparse
 import json
@@ -80,8 +82,10 @@ MODE1 = dict(dc_side_gain=0x1000, cfn_gain=0x1000, er_dry_gain=0x1A00,
 # 的 --no-total-gain 思路一致, 但这里默认不乘).
 TOTAL_GAIN_MODE1 = 0x1430 / Q13
 
-# 采样率 -> SampleRateType (vivo_hp_effect_set_sample_rate)
-SR_TYPE = {44100: 0, 48000: 1}
+# 采样率 -> SampleRateType (vivo_hp_effect_set_sample_rate):
+# 44100->0, 48000->1, 96000->2, 192000->3 (native-side.md §1.2)。
+# 只影响查表索引, 不改变延迟采样数 (comb/allpass 延迟写死)。
+SR_TYPE = {44100: 0, 48000: 1, 96000: 2, 192000: 3}
 
 # dc_remove 系数: 0x3fbe76c / 2**26 (与 concert_hall.py 相同)
 DC_R = 0x3FBE76C / 2 ** 26
@@ -348,8 +352,8 @@ class StereoWidening:
                  tables_json: Path | None = None):
         if sample_rate not in SR_TYPE:
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: native 的 vafx_hp_effect_init "
-                "要求 44050-48050 Hz, 否则 bypass (只支持 44.1k/48k)。")
+                f"采样率 {sample_rate} 不支持: SWS 表只覆盖 "
+                "44.1k/48k/96k/192k (SampleRateType 0..3)。")
         self.sample_rate = sample_rate
         self.params = dict(MODE1)
         # mode 1 总增益: 只暴露, process() 内不应用 (见模块 docstring)
@@ -357,6 +361,14 @@ class StereoWidening:
         tables = load_sws_tables(tables_json)
         sr_key = str(sample_rate)
         dc_sets = tables["difference_circuit"]["sets"][sr_key]
+        # 192k 注意: .so 里 sr3 的全部 IIR 系数表全零
+        # (difference 11 张、crossfeed 3 张、early-reflector 1 张,
+        # 共 75 个 int 全为 0, 见 sws_tables.json)。这里按全零原样
+        # 实现: 全零 biquad 输出恒为 0, 故 192k 下 SWS 输出为静音。
+        # native 是否会在 192k 下 fallback 到 sr1 表未确认
+        # (native-side.md §8.3), 不编造 fallback, 也不用 48k 表冒充。
+        self.tables_all_zero = all(
+            c == 0 for coef in dc_sets for c in coef)
         self.dc = DifferenceCircuit(dc_sets, MODE1["dc_side_gain"])
         cfn = tables["crossfeed_network"]
         delay = cfn["delay_samples_by_sr"][sr_key]
@@ -375,10 +387,16 @@ class StereoWidening:
                     total_gain=self.total_gain,
                     total_gain_applied_in_process=False,
                     crossfeed_delay_samples=self.cfn.delay_samples,
+                    tables_all_zero=self.tables_all_zero,
+                    tables_all_zero_note=(
+                        "192k 时为 True: .so 里 sr3 的 IIR 系数表全零, "
+                        "按全零原样实现, 输出为静音; 是否 fallback 到 "
+                        "sr1 表未确认 (native-side.md §8.3), 不编造。"
+                        if self.tables_all_zero else None),
                     crossfeed_delay_note=(
                         "init 默认 95 样本, 但 vafx_hp_effect_init 调 "
-                        "set_sample_rate 后按表取 23 样本 (44.1k/48k); "
-                        "本实现用查表值 23"),
+                        "set_sample_rate 后按表取延迟: 44.1k/48k 为 23 样本, "
+                        "96k 为 47 样本, 192k 为 95 样本; 本实现用查表值"),
                     early_reflector_derived=self.er.derived())
 
     def process(self, audio: np.ndarray) -> np.ndarray:
@@ -436,7 +454,7 @@ def write_wav(path: Path, sr: int, audio: np.ndarray) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="vivo 音乐「全景环绕」mode 1 SWS 声场展宽 Python 复现")
-    ap.add_argument("input", help="输入 WAV (44.1k/48k, 单声道或立体声)")
+    ap.add_argument("input", help="输入 WAV (44.1k/48k/96k/192k, 单声道或立体声)")
     ap.add_argument("output", help="输出 WAV (16-bit 立体声)")
     ap.add_argument("--sr", type=int, default=None, help="采样率 (默认用输入 WAV 的采样率)")
     ap.add_argument("--apply-total-gain", action="store_true",

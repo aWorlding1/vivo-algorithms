@@ -1,0 +1,80 @@
+{
+  "source": "GET https://music.vivo.com.cn/member/soundeffect/list.do (public endpoint, no account/cookie/token, 2026-11-29)",
+  "http_status": 200,
+  "code": 0,
+  "note": "icon/iconNew URL omitted. params is the vafx parameter string; mode derived per dex tool/d.r(): type=2 list -> contains \",\" => mode 5, else mode=parseInt(params); type=1 list -> mode 4 (6 reverb numbers).",
+  "soundEffectList": [
+    {
+      "number": 100,
+      "name": "5.1全景",
+      "type": 2,
+      "params": "6",
+      "rightType": 1,
+      "sequence": 6
+    },
+    {
+      "number": 101,
+      "name": "HiFi现场",
+      "type": 2,
+      "params": "7",
+      "rightType": 3,
+      "sequence": 2
+    },
+    {
+      "number": 102,
+      "name": "黑胶唱片",
+      "type": 2,
+      "params": "8",
+      "rightType": 3,
+      "sequence": 3
+    },
+    {
+      "number": 103,
+      "name": "超重低音",
+      "type": 2,
+      "params": "2",
+      "rightType": 1,
+      "sequence": 7
+    },
+    {
+      "number": 104,
+      "name": "清澈人声",
+      "type": 2,
+      "params": "3",
+      "rightType": 1,
+      "sequence": 1
+    },
+    {
+      "number": 400,
+      "name": "民谣",
+      "type": 2,
+      "params": "-6,-3,-3,-2,2,0,3,2,2,0,",
+      "rightType": 3,
+      "sequence": 4
+    },
+    {
+      "number": 401,
+      "name": "古风",
+      "type": 2,
+      "params": "-5,-5,0,3,3,0,-2,4,0,-3,",
+      "rightType": 3,
+      "sequence": 5
+    },
+    {
+      "number": 300,
+      "name": "录音棚",
+      "type": 1,
+      "params": "593,552,400,4813,7764,1669,",
+      "rightType": 3,
+      "sequence": 1
+    },
+    {
+      "number": 105,
+      "name": "3D旋转",
+      "type": 2,
+      "params": "9",
+      "rightType": 1,
+      "sequence": 8
+    }
+  ]
+}

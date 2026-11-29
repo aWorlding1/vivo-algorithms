@@ -91,7 +91,12 @@ CENTRES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 BAND_TYPES = ["low-shelf"] + ["peaking"] * 8 + ["high-shelf"]
 
 # 图示 EQ 系数表在 .so 里的位置 (Ghidra 地址 = 文件偏移 + 0x100000).
-GRAPHIC_EQ_OFFSETS = {44100: 0x2EB80, 48000: 0x303C0}
+# 96 kHz 表在 0x131c00 (文件偏移 0x31c00), 已提取并通过自检
+# (±15 dB 行在定义频率处给 ±15.00 dB, 0 dB 行给 0.00 dB, 见
+# extract_graphic_eq.py); 192 kHz 在 .so 里没有对应的表
+# (0x131c00 之后 6200 字节处是日志字符串等数据, 不是系数表,
+# 也没有 equalizer_set_param_index_192000 函数), 故 192k 拒绝。
+GRAPHIC_EQ_OFFSETS = {44100: 0x2EB80, 48000: 0x303C0, 96000: 0x31C00}
 GRAPHIC_EQ_BAND_STRIDE = 620   # 31 rows x 20 bytes
 GRAPHIC_EQ_ROW_STRIDE = 20     # 5 int32
 
@@ -341,10 +346,12 @@ class GraphicEQ:
 
     def __init__(self, sample_rate=48000, idxs=None, preset=None,
                  tables=None, tables_path=None):
-        if sample_rate not in (44100, 48000):
+        if sample_rate not in (44100, 48000, 96000):
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: 图示 EQ 表只提取了 "
-                "44.1 kHz / 48 kHz (96 kHz 表在 .so 0x131c00 处, 未提取)。")
+                f"采样率 {sample_rate} 不支持: 图示 EQ 表只有 44.1 kHz / "
+                "48 kHz / 96 kHz (96 kHz 表在 .so 0x131c00 处); 192 kHz "
+                "在 .so 里没有对应的系数表与 setter 函数, 无法实现, "
+                "不要用 48 kHz 表冒充。")
         if preset is not None and idxs is not None:
             raise ValueError("preset 与 idxs 只能给一个")
         self.sample_rate = sample_rate
@@ -420,6 +427,13 @@ def graphic_eq_for_preset(name_or_type, sample_rate=48000, **kwargs):
     return GraphicEQ(sample_rate=sample_rate, preset=name_or_type, **kwargs)
 
 
+def graphic_eq_for_idxs(idxs, sample_rate=48000, **kwargs):
+    """按 10 段增益 (dB, 每段 -15..+15) 直接建一个 GraphicEQ
+    (供服务端下发的 mode 5 音效用: 民谣/古风的 params 就是 10 段增益串,
+    见 music/server_sound_effects.json)。"""
+    return GraphicEQ(sample_rate=sample_rate, idxs=list(idxs), **kwargs)
+
+
 # --------------------------------------------------------------------------
 # ParamEQMode3 (mode 3, 清澈人声)
 # --------------------------------------------------------------------------
@@ -428,6 +442,8 @@ class ParamEQMode3:
 
     表 A (44.1 kHz) / 表 B (48 kHz), 每声道 10 段, 段格式
     [flag, b0, b1, b2, a1s, a2s] (Q28), 直接 I 型串联 biquad.
+    96 kHz / 192 kHz 按 native 的二分选择用表 B (见 __init__ 注释),
+    不是用 48 kHz 表冒充 96 kHz, 是 update_parameter 原文的分支。
     活跃段 (flag > 0): [0, 2, 3, 4, 5, 6]; 段 1 与段 7-9 为恒等 bypass.
     每声道输入先 x gain (左/右均为 0x2000, 即 1.0) >> 13.
     total_gain = 0x18e0 / 8192 = 0.77734375 是 mode 3 的 compressor
@@ -436,24 +452,39 @@ class ParamEQMode3:
     """
 
     def __init__(self, sample_rate=48000, so_path=None):
-        if sample_rate not in (44100, 48000):
+        if sample_rate not in (44100, 48000, 96000, 192000):
             raise ValueError(
-                f"采样率 {sample_rate} 不支持: mode-3 表只有 "
-                "44.1 kHz (表 A) / 48 kHz (表 B)。")
+                f"采样率 {sample_rate} 不支持: mode-3 表只有 A/B 两组, "
+                "见下。")
         self.sample_rate = sample_rate
-        self.table_name = "A" if sample_rate == 44100 else "B"
+        # native 的表选择是二分的 (native-side.md §1.3/§3.3):
+        # +0x14 == 0 (44.1k) 用表 A, 否则 (48k/96k/192k) 用表 B。
+        # 所以 96k 与 192k 的 mode-3 都用表 B 的系数, 这不是 fallback
+        # 编造, 是 update_parameter 原文的分支。
+        if sample_rate == 44100:
+            self.table_name = "A"
+            table_sr = 44100
+        elif sample_rate == 48000:
+            self.table_name = "B"
+            table_sr = 48000
+        elif sample_rate == 96000:
+            self.table_name = "B (96k, +0x14==2)"
+            table_sr = 48000
+        else:
+            self.table_name = "B (192k, +0x14==3)"
+            table_sr = 48000
         if so_path is not None:
             extracted = extract_mode3_from_so(so_path)
-            left = extracted[sample_rate]["left"]
-            right = extracted[sample_rate]["right"]
-            if left != _MODE3_TABLES[sample_rate] or \
-                    right != _MODE3_TABLES[sample_rate]:
+            left = extracted[table_sr]["left"]
+            right = extracted[table_sr]["right"]
+            if left != _MODE3_TABLES[table_sr] or \
+                    right != _MODE3_TABLES[table_sr]:
                 raise ValueError(
                     f".so 里的 mode-3 表与 eq.py 内嵌表不一致 "
-                    f"(sample_rate={sample_rate}), 拒绝使用")
+                    f"(table_sr={table_sr}), 拒绝使用")
             segments = left
         else:
-            segments = _MODE3_TABLES[sample_rate]
+            segments = _MODE3_TABLES[table_sr]
         self.segments = [list(s) for s in segments]
         self.active_segments = [i for i, s in enumerate(self.segments)
                                 if s[0] > 0]
@@ -494,3 +525,98 @@ class ParamEQMode3:
         out[:, 0] = audio[:, 0] * self.gain_left
         out[:, 1] = audio[:, 1] * self.gain_right
         return _run_lfilter_chain(out, self.stages, self._zi)
+
+
+# --------------------------------------------------------------------------
+# acdb[1] 叠加用的参量 EQ 预设 (mode 1/2/4 之前串联的那一份)
+# --------------------------------------------------------------------------
+def load_peq_presets(peq_json=None):
+    """读本地 peq_presets.json, 返回 {sr: [22 个预设 dict]}。
+
+    JSON 里已有 44100/48000/96000/192000 四个块; 其中 96000 与
+    192000 块全零 (native-side.md §3.3: 块 2/3 共 2706 个 int 全为 0)。
+    """
+    path = (Path(peq_json) if peq_json is not None
+            else Path(__file__).with_name("peq_presets.json"))
+    if not path.exists():
+        raise FileNotFoundError(
+            f"参量 EQ 预设表不存在: {path}")
+    table = json.loads(path.read_text())
+    return {int(sr): table["blocks"][str(sr)] for sr in table["blocks"]}
+
+
+class ParamEQPreset:
+    """一份 acdb[1] 参量 EQ 预设 (parameter_equalizer_t, 逐采样直接 I 型)。
+
+    与 replica/concert_hall.py 的 ParamEQ 同算法: 每声道输入先
+    x gain/8192 (gain 取自预设条目, 44.1k/48k 下均为 8192),
+    再跑前 N 段, N = flag>0 的段数 (只取 segs[:N])。
+    """
+
+    def __init__(self, preset: dict):
+        self.gain_l = preset["gain_left"] / Q13
+        self.gain_r = preset["gain_right"] / Q13
+        self.segs = []
+        for ch in (0, 1):
+            key = "segments_left" if ch == 0 else "segments_right"
+            segs = preset[key]
+            n = sum(1 for s in segs if s[0] > 0)
+            self.segs.append([
+                (s[1] / Q28, s[2] / Q28, s[3] / Q28, s[4] / Q28, s[5] / Q28)
+                for s in segs[:n]
+            ])
+        self.state = [
+            [[0.0, 0.0, 0.0, 0.0] for _ in self.segs[ch]]
+            for ch in (0, 1)
+        ]
+
+    def process_frame(self, lin: float, rin: float):
+        out = []
+        for ch, x in ((0, lin), (1, rin)):
+            x = x * (self.gain_l if ch == 0 else self.gain_r)
+            for i, (b0, b1, b2, a1s, a2s) in enumerate(self.segs[ch]):
+                x1, x2, y1, y2 = self.state[ch][i]
+                y = b0 * x + b1 * x1 + b2 * x2 + a1s * y1 + a2s * y2
+                self.state[ch][i] = [x, x1, y, y1]
+                x = y
+            out.append(x)
+        return out[0], out[1]
+
+
+def peq_overlay(acdb1: int, sample_rate: int, peq_json=None):
+    """acdb[1] 叠加: 返回 (ParamEQPreset 或 None, 说明 dict)。
+
+    全零块的处理 (96k/192k, 如实实现, 不编造):
+    预设条目的 gain 与全部 60+60 个系数 int 全为 0。按任务要求,
+    叠加在此采样率下即 bypass: 返回 None, 调用方跳过该级。
+    注意一个未确认的歧义, 如实记录: 若把全零条目字面喂给
+    ParamEQPreset, gain 0 会让输出静音; 但 native 的叠加路径
+    是否把条目里的 gain 拷进 parameter_equalizer (还是沿用 init
+    的默认 0x2000) 在已反编译代码里未确认 (native-side.md §8.3:
+    96k/192k 预设路径是否 fallback 到 sr1 亦未确认)。这里不猜,
+    按 bypass 实现并在 describe 里标明, 待实测或进一步反编译确认。
+    """
+    if not 1 <= acdb1 <= 22:
+        raise ValueError(f"acdb[1] 预设号须在 1..22, 得到 {acdb1}")
+    presets = load_peq_presets(peq_json)
+    if sample_rate not in presets:
+        raise ValueError(
+            f"参量 EQ 预设表没有 {sample_rate} Hz 块, 得到 {sorted(presets)}")
+    preset = presets[sample_rate][acdb1 - 1]
+    all_zero = (preset["gain_left"] == 0 and preset["gain_right"] == 0
+                and all(c == 0 for seg in preset["segments_left"]
+                        for c in seg)
+                and all(c == 0 for seg in preset["segments_right"]
+                        for c in seg))
+    if all_zero:
+        return None, dict(
+            acdb1=acdb1, sample_rate=sample_rate,
+            overlay="bypass",
+            reason="preset block all zero (gain 0, all 60+60 coeffs 0); "
+                   "no fallback to 48k table (unconfirmed in native, "
+                   "see native-side.md §8.3)")
+    return ParamEQPreset(preset), dict(
+        acdb1=acdb1, sample_rate=sample_rate, overlay="applied",
+        gain_left=preset["gain_left"], gain_right=preset["gain_right"],
+        active_segments_left=sum(1 for s in preset["segments_left"]
+                                 if s[0] > 0))

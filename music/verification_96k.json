@@ -1,0 +1,286 @@
+{
+  "root": "/home/hatch/workspace/vivo-algorithms/music",
+  "cases": {
+    "reverb96k:ktv": {
+      "peak": 0.440927,
+      "rms": 0.000958,
+      "clipped": 0,
+      "rt60_s": 0.9989291107811539,
+      "chord": {
+        "peak": 0.566418,
+        "rms": 0.193779,
+        "clipped": 0
+      },
+      "seconds": 4.9
+    },
+    "reverb96k:concert": {
+      "peak": 0.496055,
+      "rms": 0.001019,
+      "clipped": 0,
+      "rt60_s": 1.2025782239376803,
+      "chord": {
+        "peak": 0.579832,
+        "rms": 0.206663,
+        "clipped": 0
+      },
+      "seconds": 4.7
+    },
+    "reverb96k:bathroom": {
+      "peak": 0.364096,
+      "rms": 0.000885,
+      "clipped": 0,
+      "rt60_s": 0.36837375812484396,
+      "chord": {
+        "peak": 0.540902,
+        "rms": 0.192883,
+        "clipped": 0
+      },
+      "seconds": 4.7
+    },
+    "reverb96k:concert_hall": {
+      "peak": 0.455556,
+      "rms": 0.000971,
+      "clipped": 0,
+      "rt60_s": 1.800066262204581,
+      "chord": {
+        "peak": 0.597894,
+        "rms": 0.199442,
+        "clipped": 0
+      },
+      "seconds": 4.5
+    },
+    "reverb96k:gym": {
+      "peak": 0.421356,
+      "rms": 0.000951,
+      "clipped": 0,
+      "rt60_s": 0.45182073246380244,
+      "chord": {
+        "peak": 0.558416,
+        "rms": 0.198363,
+        "clipped": 0
+      },
+      "seconds": 4.5
+    },
+    "reverb96k:library": {
+      "peak": 0.499155,
+      "rms": 0.001027,
+      "clipped": 0,
+      "rt60_s": 0.458182273374378,
+      "chord": {
+        "peak": 0.566472,
+        "rms": 0.207181,
+        "clipped": 0
+      },
+      "seconds": 4.4
+    },
+    "reverb96k:studio": {
+      "peak": 0.466311,
+      "rms": 0.000959,
+      "clipped": 0,
+      "rt60_s": 0.462111044538974,
+      "chord": {
+        "peak": 0.525182,
+        "rms": 0.194745,
+        "clipped": 0
+      },
+      "seconds": 4.5
+    },
+    "chain96k:eq_pop": {
+      "peak": 0.651905,
+      "rms": 0.23049,
+      "clipped": 0,
+      "impulse_peak": 0.24848,
+      "impulse_rms": 0.000523,
+      "seconds": 0.9
+    },
+    "chain96k:voice": {
+      "peak": 0.531606,
+      "rms": 0.193817,
+      "clipped": 0,
+      "impulse_peak": 0.204419,
+      "impulse_rms": 0.000436,
+      "seconds": 0.9
+    },
+    "chain96k:bass": {
+      "peak": 0.333634,
+      "rms": 0.118399,
+      "clipped": 0,
+      "impulse_peak": 0.12341,
+      "impulse_rms": 0.000287,
+      "seconds": 4.1
+    },
+    "chain96k:surround": {
+      "peak": 0.346562,
+      "rms": 0.124088,
+      "clipped": 0,
+      "impulse_peak": 0.165354,
+      "impulse_rms": 0.000398,
+      "crossfeed_delay": 47,
+      "seconds": 6.3
+    },
+    "chain96k:vinyl": {
+      "peak": 0.291299,
+      "rms": 0.111692,
+      "clipped": 0,
+      "impulse_peak": 0.180328,
+      "impulse_rms": 0.003585,
+      "seconds": 1.0
+    },
+    "chain96k:fivepone": {
+      "peak": 0.429659,
+      "rms": 0.159447,
+      "clipped": 0,
+      "impulse_peak": 0.31885,
+      "impulse_rms": 0.00076,
+      "seconds": 1.0
+    },
+    "chain96k:rotate": {
+      "peak": 0.356754,
+      "rms": 0.109437,
+      "clipped": 0,
+      "impulse_peak": 0.203297,
+      "impulse_rms": 0.000604,
+      "seconds_per_circle": 10.533333333333333,
+      "seconds": 1.0
+    },
+    "chain96k:hifi": {
+      "peak": 0.695785,
+      "rms": 0.209439,
+      "clipped": 0,
+      "impulse_peak": 0.017373,
+      "impulse_rms": 0.000118,
+      "ultra": {
+        "bin6000_init": 32,
+        "rise_div": 37,
+        "fall_div": 262
+      },
+      "seconds": 1.0
+    },
+    "eq96k:POP": {
+      "coeffs_same_as_48k": false,
+      "overall_gain": 0.6776123046875,
+      "sine_gains": {
+        "1000Hz_gain": 1.0893,
+        "8000Hz_gain": 1.3234,
+        "125Hz_gain": 0.4618
+      }
+    },
+    "peq96k:voice": {
+      "table": "B (96k, +0x14==2)",
+      "active_segments": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    "acdb1_96k": {
+      "overlay": {
+        "acdb1": 3,
+        "sample_rate": 96000,
+        "overlay": "bypass",
+        "reason": "preset block all zero (gain 0, all 60+60 coeffs 0); no fallback to 48k table (unconfirmed in native, see native-side.md §8.3)"
+      },
+      "max_abs_diff_0_vs_3": 0.0,
+      "peak_0": 0.598118,
+      "peak_3": 0.598118
+    },
+    "acdb1_48k_control": {
+      "overlay": {
+        "acdb1": 3,
+        "sample_rate": 48000,
+        "overlay": "applied",
+        "gain_left": 8192,
+        "gain_right": 8192,
+        "active_segments_left": 6
+      },
+      "max_abs_diff_0_vs_3": 0.15524737618375173
+    },
+    "reverb192k:concert_hall": {
+      "peak": 0.455556,
+      "rms": 0.000686,
+      "clipped": 0,
+      "rt60_s": 0.9000472367053718
+    },
+    "chain192k:vinyl": {
+      "peak": 0.291914,
+      "rms": 0.112259,
+      "clipped": 0
+    },
+    "chain192k:hifi": {
+      "peak": 0.869507,
+      "rms": 0.211019,
+      "clipped": 0,
+      "ultra": {
+        "bin6000_init": 16,
+        "rise_div": 75,
+        "fall_div": 525
+      }
+    },
+    "chain192k:voice": {
+      "peak": 0.406041,
+      "rms": 0.149122,
+      "clipped": 0,
+      "table": "B (192k, +0x14==3)"
+    },
+    "eq192k:POP": {
+      "refused_as_expected": "采样率 192000 不支持: 图示 EQ 表只有 44.1 kHz / 48 kHz / 96 kHz (96 kHz 表在 .so 0x131c00 处); 192 kHz 在 .so 里没有对应的系数表与 setter 函数, 无法实现, 不要用 48 kHz 表冒充。"
+    },
+    "chain192k:surround": {
+      "peak": 0.0,
+      "rms": 0.0,
+      "clipped": 0,
+      "tables_all_zero": true
+    },
+    "chain192k:bass": {
+      "peak": 0.0,
+      "rms": 0.0,
+      "clipped": 0,
+      "tables_all_zero": true
+    },
+    "regression48k:concert_hall": {
+      "peak": 0.697843,
+      "rms": 0.235907,
+      "clipped": 0,
+      "rt60_s": 3.5994905035877465
+    },
+    "regression48k:eq_pop": {
+      "peak": 0.651736,
+      "rms": 0.227522,
+      "clipped": 0
+    },
+    "regression48k:voice": {
+      "peak": 0.734414,
+      "rms": 0.259372,
+      "clipped": 0
+    },
+    "regression48k:bass": {
+      "peak": 0.344869,
+      "rms": 0.120374,
+      "clipped": 0
+    },
+    "regression48k:surround": {
+      "peak": 0.383365,
+      "rms": 0.131312,
+      "clipped": 0
+    },
+    "regression48k:fivepone": {
+      "peak": 0.340942,
+      "rms": 0.120655,
+      "clipped": 0
+    },
+    "regression48k:rotate": {
+      "peak": 0.498899,
+      "rms": 0.141255,
+      "clipped": 0
+    },
+    "regression48k:hifi": {
+      "peak": 0.604724,
+      "rms": 0.206643,
+      "clipped": 0
+    }
+  },
+  "total_seconds": 75.1
+}

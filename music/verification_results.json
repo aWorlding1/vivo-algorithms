@@ -38,7 +38,7 @@
         "band_800_10k": 0.376742671170416,
         "band_gt10k": 0.5806814966214137
       },
-      "seconds": 22.3
+      "seconds": 9.6
     },
     {
       "effect": "voice",
@@ -76,14 +76,52 @@
         "band_800_10k": 0.48341926432024146,
         "band_gt10k": 0.4698094387072258
       },
-      "seconds": 3.1
+      "seconds": 1.4
+    },
+    {
+      "effect": "hifi",
+      "name_zh": "HiFi现场",
+      "type": 101,
+      "mode": 7,
+      "status": "implemented",
+      "sample_rate": 48000,
+      "impulse": {
+        "peak": 0.03009653091430664,
+        "rms": 0.00015509269552997472,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "rt60_s": 0.00877912192100003,
+        "tail_energy_after_0.2s": 0.0
+      },
+      "sweep": {
+        "peak": 0.5995122194290161,
+        "rms": 0.20610568130365103,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "chord": {
+        "peak": 0.6047238111495972,
+        "rms": 0.20809765261870325,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "noise": {
+        "peak": 0.9768753051757812,
+        "rms": 0.27047901724699785,
+        "clipped": 0,
+        "lr_corr": 0.9999999999999998,
+        "band_lt800hz": 0.033259416928905335,
+        "band_800_10k": 0.3884025880535721,
+        "band_gt10k": 0.5783331951039911
+      },
+      "seconds": 1.6
     },
     {
       "effect": "vinyl",
       "name_zh": "黑胶唱片",
       "type": 102,
-      "mode": null,
-      "status": "partial",
+      "mode": 8,
+      "status": "implemented",
       "sample_rate": 48000,
       "impulse": {
         "peak": 0.18037331104278564,
@@ -114,14 +152,90 @@
         "band_800_10k": 0.8651353731914988,
         "band_gt10k": 0.12457046157990047
       },
-      "seconds": 3.3
+      "seconds": 1.8
+    },
+    {
+      "effect": "folk",
+      "name_zh": "民谣",
+      "type": 400,
+      "mode": 5,
+      "status": "implemented",
+      "sample_rate": 48000,
+      "impulse": {
+        "peak": 0.2695683240890503,
+        "rms": 0.0005581416896089491,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "rt60_s": 0.00393690399617558,
+        "tail_energy_after_0.2s": 0.0
+      },
+      "sweep": {
+        "peak": 0.43299221992492676,
+        "rms": 0.2112013931487799,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "chord": {
+        "peak": 0.6561063528060913,
+        "rms": 0.23385569348430496,
+        "clipped": 0,
+        "lr_corr": 0.9999999999999999
+      },
+      "noise": {
+        "peak": 0.9540481567382812,
+        "rms": 0.2974426316430634,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "band_lt800hz": 0.025028660874311555,
+        "band_800_10k": 0.48877597936332134,
+        "band_gt10k": 0.4861437325660886
+      },
+      "seconds": 1.4
+    },
+    {
+      "effect": "ancient",
+      "name_zh": "古风",
+      "type": 401,
+      "mode": 5,
+      "status": "implemented",
+      "sample_rate": 48000,
+      "impulse": {
+        "peak": 0.18912625312805176,
+        "rms": 0.0004057016023752098,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "rt60_s": 0.007506496089042234,
+        "tail_energy_after_0.2s": 0.0
+      },
+      "sweep": {
+        "peak": 0.38020074367523193,
+        "rms": 0.1816176590231852,
+        "clipped": 0,
+        "lr_corr": 0.9999999999999999
+      },
+      "chord": {
+        "peak": 0.6022902727127075,
+        "rms": 0.21961825518499425,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "noise": {
+        "peak": 0.9768753051757812,
+        "rms": 0.23406976020123654,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "band_lt800hz": 0.05103811632526902,
+        "band_800_10k": 0.5355351686047093,
+        "band_gt10k": 0.4133943531486588
+      },
+      "seconds": 1.5
     },
     {
       "effect": "fivepone",
       "name_zh": "5.1全景",
       "type": 100,
       "mode": 6,
-      "status": "partial",
+      "status": "implemented",
       "sample_rate": 48000,
       "impulse": {
         "peak": 0.3188498020172119,
@@ -152,7 +266,7 @@
         "band_800_10k": 0.3900761423944415,
         "band_gt10k": 0.5968118495761064
       },
-      "seconds": 2.8
+      "seconds": 1.4
     },
     {
       "effect": "bass",
@@ -190,14 +304,14 @@
         "band_800_10k": 0.3639957358371024,
         "band_gt10k": 0.547092511444184
       },
-      "seconds": 7.3
+      "seconds": 6.2
     },
     {
       "effect": "rotate",
       "name_zh": "3D旋转",
       "type": 105,
       "mode": 9,
-      "status": "partial",
+      "status": "implemented",
       "sample_rate": 48000,
       "impulse": {
         "peak": 0.20329689979553223,
@@ -228,7 +342,45 @@
         "band_800_10k": 0.6044938008990652,
         "band_gt10k": 0.3880442896147256
       },
-      "seconds": 2.0
+      "seconds": 1.7
+    },
+    {
+      "effect": "studio",
+      "name_zh": "录音棚",
+      "type": 300,
+      "mode": 4,
+      "status": "implemented",
+      "sample_rate": 48000,
+      "impulse": {
+        "peak": 0.23111510276794434,
+        "rms": 0.00048348443850353194,
+        "clipped": 0,
+        "lr_corr": 0.9924571507929684,
+        "rt60_s": 0.9150503653951297,
+        "tail_energy_after_0.2s": 0.008424310679072716
+      },
+      "sweep": {
+        "peak": 0.371684193611145,
+        "rms": 0.1884455384697709,
+        "clipped": 0,
+        "lr_corr": 0.9979874639514629
+      },
+      "chord": {
+        "peak": 0.5824040174484253,
+        "rms": 0.20843184393621503,
+        "clipped": 0,
+        "lr_corr": 0.9990597370744484
+      },
+      "noise": {
+        "peak": 0.7965774536132812,
+        "rms": 0.2757477889150271,
+        "clipped": 0,
+        "lr_corr": 0.998038784729822,
+        "band_lt800hz": 0.030969037836605928,
+        "band_800_10k": 0.3875501382675382,
+        "band_gt10k": 0.5814358220952589
+      },
+      "seconds": 7.4
     },
     {
       "effect": "ktv",
@@ -266,7 +418,7 @@
         "band_800_10k": 0.40550853129215364,
         "band_gt10k": 0.5614876179753018
       },
-      "seconds": 13.2
+      "seconds": 7.4
     },
     {
       "effect": "concert",
@@ -304,7 +456,7 @@
         "band_800_10k": 0.3888464595710208,
         "band_gt10k": 0.5797744368089469
       },
-      "seconds": 8.3
+      "seconds": 7.9
     },
     {
       "effect": "bathroom",
@@ -342,7 +494,7 @@
         "band_800_10k": 0.40950371922032325,
         "band_gt10k": 0.5558840445847132
       },
-      "seconds": 9.5
+      "seconds": 7.6
     },
     {
       "effect": "concert_hall",
@@ -380,7 +532,7 @@
         "band_800_10k": 0.4031690850118638,
         "band_gt10k": 0.5631135699774216
       },
-      "seconds": 15.4
+      "seconds": 7.5
     },
     {
       "effect": "gym",
@@ -418,7 +570,7 @@
         "band_800_10k": 0.40378679179394983,
         "band_gt10k": 0.5628266459166167
       },
-      "seconds": 13.9
+      "seconds": 7.1
     },
     {
       "effect": "library",
@@ -456,7 +608,7 @@
         "band_800_10k": 0.38843770844864367,
         "band_gt10k": 0.5803795259982526
       },
-      "seconds": 17.3
+      "seconds": 7.3
     },
     {
       "effect": "gramophone",
@@ -494,7 +646,7 @@
         "band_800_10k": 0.9666243306401054,
         "band_gt10k": 1.6654554114877386e-07
       },
-      "seconds": 15.5
+      "seconds": 12.0
     },
     {
       "effect": "eq:POP",
@@ -532,7 +684,7 @@
         "band_800_10k": 0.3458511637826617,
         "band_gt10k": 0.6220063370947074
       },
-      "seconds": 1.5
+      "seconds": 1.3
     },
     {
       "effect": "eq:ROCK",
@@ -570,7 +722,7 @@
         "band_800_10k": 0.30444354252539135,
         "band_gt10k": 0.6755618196848964
       },
-      "seconds": 1.4
+      "seconds": 1.3
     },
     {
       "effect": "eq:CLASSIC",
@@ -608,7 +760,7 @@
         "band_800_10k": 0.4246717210909216,
         "band_gt10k": 0.4371664432896585
       },
-      "seconds": 1.5
+      "seconds": 1.4
     },
     {
       "effect": "surround",
@@ -646,7 +798,7 @@
         "band_800_10k": 0.4133186877820586,
         "band_gt10k": 0.5397376063980877
       },
-      "seconds": 9.6
+      "seconds": 8.5
     },
     {
       "effect": "voice",
@@ -684,14 +836,52 @@
         "band_800_10k": 0.5191976428091081,
         "band_gt10k": 0.4316474923392131
       },
-      "seconds": 1.4
+      "seconds": 1.3
+    },
+    {
+      "effect": "hifi",
+      "name_zh": "HiFi现场",
+      "type": 101,
+      "mode": 7,
+      "status": "implemented",
+      "sample_rate": 44100,
+      "impulse": {
+        "peak": 0.03009653091430664,
+        "rms": 0.00016180527208771008,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "rt60_s": 0.009555506852789148,
+        "tail_energy_after_0.2s": 0.0
+      },
+      "sweep": {
+        "peak": 0.5892524719238281,
+        "rms": 0.20435943736230391,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "chord": {
+        "peak": 0.562832236289978,
+        "rms": 0.20776090731947225,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "noise": {
+        "peak": 0.9768753051757812,
+        "rms": 0.26996982519043655,
+        "clipped": 0,
+        "lr_corr": 0.9999999999999998,
+        "band_lt800hz": 0.03563657691482607,
+        "band_800_10k": 0.4245070040932056,
+        "band_gt10k": 0.5398564189919685
+      },
+      "seconds": 1.5
     },
     {
       "effect": "vinyl",
       "name_zh": "黑胶唱片",
       "type": 102,
-      "mode": null,
-      "status": "partial",
+      "mode": 8,
+      "status": "implemented",
       "sample_rate": 44100,
       "impulse": {
         "peak": 0.13498473167419434,
@@ -722,14 +912,90 @@
         "band_800_10k": 0.8768954694921357,
         "band_gt10k": 0.11288185747443186
       },
-      "seconds": 2.1
+      "seconds": 1.6
+    },
+    {
+      "effect": "folk",
+      "name_zh": "民谣",
+      "type": 400,
+      "mode": 5,
+      "status": "implemented",
+      "sample_rate": 44100,
+      "impulse": {
+        "peak": 0.27106142044067383,
+        "rms": 0.0005856535294546948,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "rt60_s": 0.003947807947324209,
+        "tail_energy_after_0.2s": 0.0
+      },
+      "sweep": {
+        "peak": 0.4327967166900635,
+        "rms": 0.21075118434128773,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "chord": {
+        "peak": 0.6558500528335571,
+        "rms": 0.233425916182548,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "noise": {
+        "peak": 0.9540481567382812,
+        "rms": 0.298362762537856,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "band_lt800hz": 0.026502881671301052,
+        "band_800_10k": 0.5246789054109621,
+        "band_gt10k": 0.44881821291773694
+      },
+      "seconds": 1.2
+    },
+    {
+      "effect": "ancient",
+      "name_zh": "古风",
+      "type": 401,
+      "mode": 5,
+      "status": "implemented",
+      "sample_rate": 44100,
+      "impulse": {
+        "peak": 0.19371557235717773,
+        "rms": 0.000432346520459776,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "rt60_s": 0.007583005984838017,
+        "tail_energy_after_0.2s": 0.0
+      },
+      "sweep": {
+        "peak": 0.38031983375549316,
+        "rms": 0.18157759988512498,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "chord": {
+        "peak": 0.6025828123092651,
+        "rms": 0.21920033570112213,
+        "clipped": 0,
+        "lr_corr": 1.0
+      },
+      "noise": {
+        "peak": 0.9768753051757812,
+        "rms": 0.2378275756656121,
+        "clipped": 0,
+        "lr_corr": 1.0,
+        "band_lt800hz": 0.05236724964903555,
+        "band_800_10k": 0.5604573809374029,
+        "band_gt10k": 0.3871753694135615
+      },
+      "seconds": 1.2
     },
     {
       "effect": "fivepone",
       "name_zh": "5.1全景",
       "type": 100,
       "mode": 6,
-      "status": "partial",
+      "status": "implemented",
       "sample_rate": 44100,
       "impulse": {
         "peak": 0.3188498020172119,
@@ -760,7 +1026,7 @@
         "band_800_10k": 0.433243784776551,
         "band_gt10k": 0.5529328497920702
       },
-      "seconds": 1.4
+      "seconds": 1.2
     },
     {
       "effect": "bass",
@@ -798,14 +1064,14 @@
         "band_800_10k": 0.3961771785568817,
         "band_gt10k": 0.5090725077582577
       },
-      "seconds": 7.6
+      "seconds": 5.7
     },
     {
       "effect": "rotate",
       "name_zh": "3D旋转",
       "type": 105,
       "mode": 9,
-      "status": "partial",
+      "status": "implemented",
       "sample_rate": 44100,
       "impulse": {
         "peak": 0.20329689979553223,
@@ -836,7 +1102,45 @@
         "band_800_10k": 0.6360288962104732,
         "band_gt10k": 0.35540840571525045
       },
-      "seconds": 1.8
+      "seconds": 1.3
+    },
+    {
+      "effect": "studio",
+      "name_zh": "录音棚",
+      "type": 300,
+      "mode": 4,
+      "status": "implemented",
+      "sample_rate": 44100,
+      "impulse": {
+        "peak": 0.23111510276794434,
+        "rms": 0.00050441015842115,
+        "clipped": 0,
+        "lr_corr": 0.9924571507691977,
+        "rt60_s": 0.9959731868246317,
+        "tail_energy_after_0.2s": 0.011299726466148718
+      },
+      "sweep": {
+        "peak": 0.36600935459136963,
+        "rms": 0.1891814862411036,
+        "clipped": 0,
+        "lr_corr": 0.9979866561284038
+      },
+      "chord": {
+        "peak": 0.5607177019119263,
+        "rms": 0.1991366614696943,
+        "clipped": 0,
+        "lr_corr": 0.9982032913814856
+      },
+      "noise": {
+        "peak": 0.7965774536132812,
+        "rms": 0.27494683561048144,
+        "clipped": 0,
+        "lr_corr": 0.9980467646948239,
+        "band_lt800hz": 0.0333884282608791,
+        "band_800_10k": 0.42326015447567394,
+        "band_gt10k": 0.5433514172634468
+      },
+      "seconds": 7.3
     },
     {
       "effect": "ktv",
@@ -874,7 +1178,7 @@
         "band_800_10k": 0.4403005392368504,
         "band_gt10k": 0.5237591403601102
       },
-      "seconds": 10.6
+      "seconds": 6.5
     },
     {
       "effect": "concert",
@@ -912,7 +1216,7 @@
         "band_800_10k": 0.42441002782380605,
         "band_gt10k": 0.541687844343104
       },
-      "seconds": 8.9
+      "seconds": 6.6
     },
     {
       "effect": "bathroom",
@@ -950,7 +1254,7 @@
         "band_800_10k": 0.44474644710874883,
         "band_gt10k": 0.5176073731353784
       },
-      "seconds": 11.5
+      "seconds": 6.5
     },
     {
       "effect": "concert_hall",
@@ -988,7 +1292,7 @@
         "band_800_10k": 0.43756561822903056,
         "band_gt10k": 0.5257717861965516
       },
-      "seconds": 10.7
+      "seconds": 6.5
     },
     {
       "effect": "gym",
@@ -1026,7 +1330,7 @@
         "band_800_10k": 0.4389715208745975,
         "band_gt10k": 0.5247742516964915
       },
-      "seconds": 12.5
+      "seconds": 6.6
     },
     {
       "effect": "library",
@@ -1064,7 +1368,7 @@
         "band_800_10k": 0.42413245357652396,
         "band_gt10k": 0.5422446892643623
       },
-      "seconds": 14.1
+      "seconds": 7.2
     },
     {
       "effect": "gramophone",
@@ -1102,7 +1406,7 @@
         "band_800_10k": 0.9227524869446553,
         "band_gt10k": 6.773523270873406e-08
       },
-      "seconds": 23.3
+      "seconds": 11.0
     },
     {
       "effect": "eq:POP",
@@ -1140,7 +1444,7 @@
         "band_800_10k": 0.3886687640973369,
         "band_gt10k": 0.5757088709020884
       },
-      "seconds": 2.4
+      "seconds": 1.3
     },
     {
       "effect": "eq:ROCK",
@@ -1178,7 +1482,7 @@
         "band_800_10k": 0.34707316927188364,
         "band_gt10k": 0.6305660431462438
       },
-      "seconds": 2.6
+      "seconds": 1.2
     },
     {
       "effect": "eq:CLASSIC",
@@ -1216,7 +1520,7 @@
         "band_800_10k": 0.43860646641761547,
         "band_gt10k": 0.4254214863094552
       },
-      "seconds": 3.0
+      "seconds": 1.3
     }
   ],
   "dynamics": {
