@@ -22,7 +22,13 @@ python3 vivo_effects.py --effect gramophone input.wav output.wav  # 留声机链
 要求采样率在 44050–48050 Hz 之间, 否则 bypass)。
 `--acdb1 1..22` 可在 mode 1/2/4 的音效前叠加一份参量 EQ 预设
 (各音效实际的 `acdb[1]` 由系统侧 `com.vivo.audiofx` 填写, APK 内未知,
-默认 0 = 不叠加)。`--no-total-gain` 关掉总增益标量。
+默认 0 = 不叠加)。`--no-total-gain` 跳过整个动态段 (只留模块本体);
+`--no-dynamics` 关掉压缩器 + 平滑音量、改乘总增益标量 (v0.1.0 做法,
+供对照); `--no-smooth` 只关平滑音量。
+
+v0.2.0 起链路末尾是压缩器 + 平滑音量 (`dynamics.py`)，不再是总增益
+标量：峰值跟随器限幅、3 块增益取最小、40ms 前视延迟、降噪门、启动淡入。
+因此输出开头约 40ms 会比 v0.1.0 轻，是 native 行为，不是 bug。
 
 ## 总表: 16 个音效
 
@@ -56,11 +62,12 @@ python3 vivo_effects.py --effect gramophone input.wav output.wav  # 留声机链
 
 | 文件 | 内容 |
 |---|---|
-| `vivo_effects.py` | 统一入口 + 总表 + 链路 (EQ → SWS/混响二选一 → fivepone → ultra → lofi → rotate → 总增益) + WAV 读写 |
+| `vivo_effects.py` | 统一入口 + 总表 + 链路 (EQ → SWS/混响二选一 → fivepone → ultra → lofi → rotate → 压缩器 → 平滑音量) + WAV 读写 |
 | `eq.py` | mode 3 参量 EQ + mode 5 图示 EQ (10 段, 中心 31–16k Hz, 每档 1 dB) + `calc_gain_from_idxs` |
 | `sws.py` | mode 1 声场展宽 (差分电路 + crossfeed + early reflector) |
 | `vbs.py` | mode 2 虚拟低音 (177 Hz 分频 + NLD + compressor_bass) |
-| `reverb_presets.py` | mode 4 全部 6 个混响预设 + 默认值 (复用 `concert_hall.py` 的 Reverb) |
+| `reverb_presets.py` | mode 4 全部 6 个混响预设 + 默认值 (复用 `concert_hall.py` 的 Reverb); 单独入口默认也过压缩器 + 平滑音量 |
+| `dynamics.py` | v0.2.0 新增: 压缩器 (`compressor_process` / `dynamic_range_control`，每声道一路 DRC) + 平滑音量状态机，按 Ghidra 反编译 + 机器码实测转写 |
 | `lofi.py` | mode 8 lofi (带通 + 噪声 + 爆音) |
 | `gramophone.py` | 留声机链 (overdrive → bit_shift → elliptic, 未证实) |
 | `fft_fx.py` | mode 6 fivepone + mode 7 ultra_freq + mode 9 rotate (块 FFT 引擎) |
@@ -96,16 +103,32 @@ python3 vivo_effects.py --effect gramophone input.wav output.wav  # 留声机链
 统一验证 32 条全部跑通, 0 个 error。RT60 用 Schroeder EDC
 (−5…−35 dB 拟合) 量; lofi/gramophone 的 RT60 一栏无意义
 (前者输出含持续噪声, 后者为失真底 + elliptic 振铃), 已在表中标出,
-不作为混响尾解读。
+不作为混响尾解读。v0.2.0 起另有 9 项 dynamics 专项（见
+`verification_results.json` 的 `dynamics` 段：延迟 1920 采样、
+mode 5 满幅限幅峰值 0.908、mode 4 满幅 0.789、小信号比值 1.001、
+降噪门比值 0.238、增益恢复 0.2390 vs 预期 0.2391、淡入 0→0.27@100
+→0.50@2000、切换状态机 6→…→2、音乐厅峰值 dynamics 开 0.698 ≤ 关
+0.698）。
 
 ## 未完全复现的部分 (如实列出, 不谎称完成)
 
-- **压缩器动态**: 各 mode 的总增益只取了 compressor volume 标量
-  (mode 1/9: 0.631, mode 2: 0.563, mode 3: 0.7773, mode 4: 0.797,
-  mode 5/6/7/8: 1.0); 压缩器本身的动态细节未完全逆向。
+- **压缩器动态** (v0.2.0 已实现, 置信度约 90%): `compressor_process`
+  / `dynamic_range_control` 按 Ghidra 反编译 + 机器码实测转写
+  (`music/dynamics.py`)——峰值跟随器（阈值 0x7800）、3 块增益取最小、
+  1920 采样前视延迟、逐采样增益平滑、降噪门（平滑块均值 < 2 时拉低，
+  最低 0.1875)。6 个 setter 的写偏移经 capstone 直接反汇编
+  `libvivomusicvafx.so` 实测。主压缩器对音乐音效基本是静态音量 +
+  降噪门 + 前视延迟：限幅分支对 mode 1/2/3/4/9 永远走不到，只有
+  volume=0x2000 的 mode 5/6/7/8 且峰值 > 0.9375 满幅时才触发。
   `compressor_bass` 中段 (峰值 <0x8001 且 ≥0x6001) 的整数开方软拐点
   精确形式未完全逆向, 按分段增益近似。
-- **平滑音量/状态机**: 稳态增益 1.0, 只在切换参数时起作用, 未实现。
+- **平滑音量/状态机** (v0.2.0 已实现, 置信度约 85%):
+  `smooth_volume_init (0, 2, 8192, 7)`、逐采样指数趋近 shift=7、
+  加速收敛与吸附、启动淡入、参数切换 6→5→4→3→2 状态机。
+  `(target-cur)>>shift` 的读法由机器码确认（Ghidra 打印缺括号是错的）。
+  `update_smooth_status` 里 state<2 分支的 `当前值:=0x2000` 意图未确认，
+  按代码原样实现。SVC（smart_volume_control）在 update_parameter 里
+  恒为 0，从不运行，未实现。
 - **96k/192k 不支持**: native init 也不支持; 96k 预设块在 `.so` 里全零。
 - **`acdb[1]`**: 各音效实际是否叠加参量 EQ 预设、叠加哪一个,
   由系统侧填写, APK 内未知 (默认 0 = 纯 mode 链)。

@@ -23,8 +23,11 @@ DSP 元件 (LowpassComb / Allpass / DCBlocker / Reverb) 是从
 
 链路 (mode 4, 按 vivo_hp_effect_core_process 的顺序):
   [可选] 参量 EQ 预设叠加 -- 仅 acdb[1] 在 1..22 时, 在混响之前串联
-  混响本体 -> 总增益 0x1980/8192 = 0.797 (mode 4 的 compressor volume;
-  压缩器本身的动态细节未完全逆向, 这里只取其标量音量)
+  混响本体 -> 压缩器 (volume 0x1980, dynamics.py, v0.2.0 起实现)
+  -> 平滑音量 (启动淡入, v0.2.0 起实现)。
+  ReverbEffect 单独用时 total_gain=True 仍是旧做法 (process() 内乘
+  0.797 标量); vivo_effects.py 与本文件 main() 默认走动态段
+  (total_gain=False 构建 + apply_dynamics), --no-dynamics 回到标量。
 
 定点约定: Q13 (8192 = 1.0) 用于增益/反馈/阻尼. 本脚本全部用 float64 转写,
 只在 WAV 读写时做 int16 转换.
@@ -402,13 +405,21 @@ def main(argv=None) -> int:
     ap.add_argument("--params", default=None,
                     help="自定义 6 个混响数, 覆盖 --preset: roomsize,damp,wet,dry,width,gain")
     ap.add_argument("--no-total-gain", action="store_true",
-                    help="关掉 mode 4 总增益 0.797 (只留混响本体)")
+                    help="关掉 mode 4 总增益 0.797 (只留混响本体; 动态段也一并关掉)")
+    ap.add_argument("--no-dynamics", action="store_true",
+                    help="关掉压缩器 + 平滑音量, 改乘总增益标量 0.797 (v0.1.0 做法, 供对照)")
+    ap.add_argument("--no-smooth", action="store_true",
+                    help="关掉平滑音量 (只留压缩器; 启动淡入消失, 供对照)")
     ap.add_argument("--peq-json", default=None, help="参量 EQ 预设表 JSON (默认 ../replica/peq_presets.json)")
     ap.add_argument("--vafx-so", default=None, help="从 libvivomusicvafx.so 直接读预设表")
     args = ap.parse_args(argv)
 
+    use_dynamics = not args.no_total_gain and not args.no_dynamics
+    # 动态段开时总增益不在 process() 内乘, 而是作为压缩器的 volume
+    # (0x1980) 由 apply_dynamics 应用, 与 vivo_effects.py 的做法一致;
+    # 动态段关时恢复 v0.1.0 的做法 (process() 内乘标量)。
     fx = ReverbEffect(preset_name=args.preset, acdb1=args.acdb1,
-                      total_gain=not args.no_total_gain,
+                      total_gain=(not use_dynamics and not args.no_total_gain),
                       peq_json=Path(args.peq_json) if args.peq_json else None,
                       vafx_so=Path(args.vafx_so) if args.vafx_so else None)
     if args.params:
@@ -421,6 +432,11 @@ def main(argv=None) -> int:
         raise ValueError(f"采样率 {sr} 不支持, 只支持 44.1k/48k")
     print(json.dumps(fx.describe(), indent=2, ensure_ascii=False))
     out = fx.process(audio)
+    if use_dynamics:
+        # v0.2.0: 混响本体之后过压缩器 (volume 0x1980) + 平滑音量,
+        # 与 vivo_hp_effect_core_process 的顺序一致。
+        from dynamics import apply_dynamics
+        out = apply_dynamics(out, volume_q13=0x1980, smooth=not args.no_smooth)
     clipped = write_wav(Path(args.output), sr, out)
     peak = float(np.max(np.abs(out)))
     print(f"in: {args.input} ({sr} Hz, {audio.shape[0]} 帧, "

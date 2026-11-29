@@ -12,16 +12,19 @@
   参量/图示 EQ (mode 3/5, 或 acdb[1] 在 1..22 时叠加到 mode 1/2/4 之前)
   -> SWS 与混响二选一 (mode 1 / mode 4)
   -> fivepone -> ultra_freq -> lofi -> rotate
-  -> 总增益 (各 mode 的 compressor volume 标量; 压缩器本身的动态细节未完全逆向,
-     只取标量, 见 README "未完全复现的部分")
-  -> 平滑音量: 稳态增益 1.0, 只在切换参数时起作用, 本实现不做状态机.
+  -> 压缩器 compressor_process (无条件, v0.2.0 起按 dynamics.py 实现,
+     不再是总增益标量; --no-dynamics 回到 v0.1.0 的标量做法)
+  -> 平滑音量 smooth_volume_process (恒调, 启动淡入; --no-smooth 关掉)
 
 总增益约定 (各模块做法不一致, 在这里统一):
   - GraphicEQ.process() 内部已乘图示 EQ 整体增益 (calc_gain_from_idxs),
     其 mode 5 总增益 = 1.0, 链路不再另乘.
-  - ReverbEffect 默认 total_gain=True, 在 process() 内已乘 0.797.
+  - ReverbEffect 在本入口里 total_gain=False 构建, 其 mode 4 总增益
+    0x1980 不在 process() 内应用, 而是作为压缩器的 volume 传给
+    dynamics.apply_dynamics (与 native 的 compressor_set_volume 一致)。
+    ReverbEffect 单独用时 (reverb_presets.py) 仍默认 total_gain=True。
   - ParamEQMode3 / SWS / VBS / Fivepone / UltraFreq / Rotate 的 process()
-    不应用总增益, 链路在这里乘一次 (见 _apply_total_gain).
+    不应用总增益, 链路在这里乘一次 (见 apply_effect 的 dynamics=False 分支)。
   - Lofi 总增益 1.0; Gramophone 无 mode, 无总增益.
 
 只支持 44.1 kHz / 48 kHz 立体声 WAV (native 的 vafx_hp_effect_init
@@ -43,6 +46,8 @@ import wave
 from pathlib import Path
 
 import numpy as np
+
+import dynamics as dyn_mod
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -194,61 +199,74 @@ def resolve_effect(name: str) -> dict:
 
 
 def build_effect(effect: dict, sample_rate: int, acdb1: int = 0, seed: int = 0):
-    """返回 (module_obj, total_gain, describe_dict)。total_gain 由链路应用,
-    但 ReverbEffect 与 GraphicEQ 内部已应用的除外 (见模块头约定)。"""
+    """返回 (module_obj, total_gain_float, total_gain_q13, describe_dict)。
+    total_gain_float / total_gain_q13 是该 mode 的 compressor volume
+    (update_parameter 调 compressor_set_volume 传入的值), 在链路里由
+    dynamics.apply_dynamics 作为压缩器音量, 或在 dynamics=False 时
+    作为标量乘一次 (v0.1.0 做法)。ReverbEffect 在这里 total_gain=False
+    构建, 其 0x1980 不在 process() 内应用 (见模块头约定)。"""
     b = effect["builder"]
     if b == "sws":
         m = sws_mod.StereoWidening(sample_rate)
-        return m, m.total_gain, m.describe()
+        return m, m.total_gain, 0x1430, m.describe()
     if b == "vbs":
         m = vbs_mod.VirtualBass(sample_rate)
-        return m, m.total_gain, m.describe()
+        return m, m.total_gain, 0x1200, m.describe()
     if b == "peq_mode3":
         m = eq_mod.ParamEQMode3(sample_rate)
-        return m, m.total_gain, m.describe()
+        return m, m.total_gain, 0x18E0, m.describe()
     if b and b.startswith("graphic_eq:"):
         preset = b.split(":", 1)[1]
         m = eq_mod.graphic_eq_for_preset(preset, sample_rate)
-        return m, m.total_gain, m.describe()
+        return m, m.total_gain, 0x2000, m.describe()
     if b and b.startswith("reverb:"):
         preset = b.split(":", 1)[1]
         m = reverb_presets.ReverbEffect(
-            preset, sample_rate, acdb1=acdb1, total_gain=True,
+            preset, sample_rate, acdb1=acdb1, total_gain=False,
             peq_json=HERE / "peq_presets.json")
-        return m, 1.0, m.describe()  # total_gain 已在 process() 内应用
+        return m, 0x1980 / Q13, 0x1980, m.describe()
     if b == "lofi":
         m = lofi_mod.Lofi(sample_rate, seed=seed)
-        return m, m.total_gain, m.describe()
+        return m, m.total_gain, 0x2000, m.describe()
     if b == "gramophone":
         m = gram_mod.Gramophone()
-        return m, 1.0, m.describe()
+        return m, 1.0, 0x2000, m.describe()
     if b == "fivepone":
         m = fft_fx.Fivepone(sample_rate)
-        return m, m.total_gain, m.describe()
+        return m, m.total_gain, 0x2000, m.describe()
     if b == "rotate":
         m = fft_fx.Rotate(sample_rate)
-        return m, m.total_gain, m.describe()
+        return m, m.total_gain, 0x1430, m.describe()
     if b == "ultra":
         m = fft_fx.UltraFreq(sample_rate)
-        return m, m.total_gain, m.describe()
+        return m, m.total_gain, 0x2000, m.describe()
     raise ValueError(f"音效 {effect['name_zh']} 无法构建 (builder={b!r})")
 
 
 def apply_effect(effect: dict, audio: np.ndarray, sample_rate: int,
-                 acdb1: int = 0, seed: int = 0) -> tuple:
+                 acdb1: int = 0, seed: int = 0, dynamics: bool = True,
+                 smooth: bool = True) -> tuple:
     """跑一个音效, 返回 (output, describe_dict, total_gain_applied)。
-    total_gain_applied 是链路在这里乘的总增益 (ReverbEffect 与 GraphicEQ
-    为 1.0, 因为它们的总增益/整体增益已在 process() 内应用) 。"""
+    dynamics=True (默认): 模块输出 -> compressor (volume = 该 mode 的
+    compressor volume, Q13) -> smooth_volume (启动淡入, 除非 smooth=False)。
+    dynamics=False: v0.1.0 做法, 模块输出直接乘总增益标量, 不过压缩器
+    和平滑音量。total_gain_applied 是链路乘/用的总增益 (dynamics 开时
+    它已含在压缩器里, 这里返回它供调用方记录, 不再另乘)。"""
     if effect["status"] == "unknown":
         raise ValueError(
             f"音效 {effect['name_zh']} (type {effect['type']}) 无法复现: "
             f"{effect['note']} 要补需一次真实的 "
             "GET https://music.vivo.com.cn/member/soundeffect/list.do 响应 "
             "(或 SP 里缓存的 ae_list JSON), 拿到它的 params 字符串。")
-    module, total_gain, desc = build_effect(effect, sample_rate, acdb1, seed)
+    module, total_gain, volume_q13, desc = build_effect(effect, sample_rate, acdb1, seed)
     out = module.process(audio)
-    if total_gain != 1.0:
-        out = out * total_gain
+    if dynamics:
+        out = dyn_mod.apply_dynamics(out, volume_q13=volume_q13, smooth=smooth)
+        desc = dict(desc, dynamics=dict(compressor_volume_q13=volume_q13,
+                                         smooth_volume=smooth))
+    else:
+        if total_gain != 1.0:
+            out = out * total_gain
     return out, desc, total_gain
 
 
@@ -310,7 +328,14 @@ def main(argv=None) -> int:
                     help="mode 1/2/4 时是否叠加参量 EQ 预设 (0=不叠加, 默认; 1..22=叠加该预设; "
                          "各音效实际的 acdb[1] 由系统侧填写, APK 内未知)")
     ap.add_argument("--no-total-gain", action="store_true",
-                    help="关掉总增益 (compressor volume 标量; ReverbEffect 内部的总增益也一并关掉)")
+                    help="关掉总增益 (compressor volume 标量与动态段一并关掉, "
+                         "回到 v0.1.0 之前的链路: 只留模块本体)")
+    ap.add_argument("--no-dynamics", action="store_true",
+                    help="关掉压缩器 + 平滑音量, 改乘总增益标量 (v0.1.0 做法, 供对照)")
+    ap.add_argument("--no-smooth", action="store_true",
+                    help="关掉平滑音量 (只留压缩器; 启动淡入消失, 供对照)")
+    ap.add_argument("--smooth", action="store_true",
+                    help="打开平滑音量 (默认就是开的, 与 --no-smooth 相反)")
     ap.add_argument("--seed", type=int, default=0, help="lofi 噪声/爆音随机种子 (默认 0)")
     args = ap.parse_args(argv)
 
@@ -333,19 +358,11 @@ def main(argv=None) -> int:
               "否则 bypass (只支持 44.1k/48k)。")
         return 2
 
-    # --no-total-gain: 对 ReverbEffect 在构建时关掉; 其余模块链路不乘总增益
-    if args.no_total_gain and effect["builder"] and effect["builder"].startswith("reverb:"):
-        preset = effect["builder"].split(":", 1)[1]
-        module = reverb_presets.ReverbEffect(
-            preset, sr, acdb1=args.acdb1, total_gain=False,
-            peq_json=HERE / "peq_presets.json")
-        desc = module.describe()
-        out = module.process(audio)
-    else:
-        out, desc, tg_applied = apply_effect(effect, audio, sr, acdb1=args.acdb1,
-                                            seed=args.seed)
-        if args.no_total_gain and tg_applied != 1.0:
-            out = out / tg_applied  # 把链路乘过的总增益除回去, 只留模块本体
+    use_dynamics = not args.no_total_gain and not args.no_dynamics
+    use_smooth = use_dynamics and not args.no_smooth
+    out, desc, tg_applied = apply_effect(
+        effect, audio, sr, acdb1=args.acdb1, seed=args.seed,
+        dynamics=use_dynamics, smooth=use_smooth)
 
     clipped = write_wav(Path(args.output), sr, out)
     print(json.dumps(dict(effect={k: effect[k] for k in

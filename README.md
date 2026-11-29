@@ -7,6 +7,8 @@ Python replicas of the audio and image algorithms in vivo Gallery and vivo Music
 All parameters were recovered by static reverse engineering (Androguard + Ghidra),
 for learning the algorithms only.
 
+当前版本：**v0.2.0**（见 `CHANGELOG.md`）。
+
 ## 目录
 
 | 目录 | 内容 |
@@ -31,7 +33,14 @@ python3 music/vivo_effects.py --list   # 看 16 个音效的状态
 
 音乐厅实测（48kHz）：RT60 3.59s；6 个混响预设 RT60：KTV 2.00、演唱会 2.39、
 浴室 0.74、音乐厅 3.59、健身房 0.90、图书馆 0.91 秒。
-验证：`python3 music/verify_all.py`，32 个用例全通过（见 `music/verification_results.json`）。
+验证：`python3 music/verify_all.py`，32 个用例 + 9 项 dynamics 专项全通过
+（见 `music/verification_results.json`）。
+
+v0.2.0 起链路默认过压缩器 + 平滑音量（`music/dynamics.py`，按 Ghidra
+反编译 + 机器码实测转写，置信度约 90%）：峰值跟随器限幅、3 块增益取最小、
+40ms 前视延迟、降噪门、启动淡入。`--no-dynamics` 回到 v0.1.0 的总增益
+标量做法，`--no-smooth` 只关平滑音量。注意：输出开头约 40ms 会比
+v0.1.0 轻（压缩器前视延迟 + 启动淡入，是 native 行为，不是 bug）。
 
 注意：`fft_tables.npz`（fivepone / ultra / rotate 用的系数表）不在仓库里，
 它是二进制文件；用你自己从 APK 里提取的 `libvivomusicvafx.so` 跑
@@ -52,9 +61,13 @@ python3 music/vivo_effects.py --list   # 看 16 个音效的状态
 
 ## 已知不完整
 
-- 压缩器只取了总增益标量，动态细节未完全逆向；平滑音量状态机未实现。
-- `acdb[1]`（是否叠加参量 EQ 预设）未知，默认 0。
+- `acdb[1]`（是否叠加参量 EQ 预设）未知，默认 0；需系统侧数据（真实的
+  `GET https://music.vivo.com.cn/member/soundeffect/list.do` 响应或 SP
+  缓存的 `ae_list` JSON）。
+- 4 个服务端音效（HiFi现场、民谣、古风、录音棚）无参数，CLI 拒绝，不编造。
 - 96k / 192k 不支持。
+- 压缩器转写置信度约 90%（见 `CHANGELOG.md` v0.2.0）：平滑音量状态机
+  里 state<2 分支的 `当前值:=0x2000` 意图未确认；SVC 恒为 0 不运行。
 
 ## License
 
