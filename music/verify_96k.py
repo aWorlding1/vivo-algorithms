@@ -4,7 +4,9 @@
   - 96k: 混响 7 预设 (6 个本地预设 + v0.3.0 的录音棚) 脉冲 RT60,
     图示 EQ POP / 清澈人声 / 超重低音 / 全景环绕 / lofi / fivepone /
     ultra / rotate 的脉冲 + 和弦峰值/RMS, acdb1 叠加 bypass 对照
-  - 192k: 混响/lofi/ultra/mode-3 抽查, 图示 EQ 应拒绝, SWS/VBS 应为静音
+  - 192k: 混响/lofi/ultra/mode-3 抽查, 图示 EQ 用 v0.4.0 推导表
+    (gen_graphic_eq_192k.py; 手机 native 在 192k 时实际用 48k 表,
+    推导表是"正确的 192k 实现"), SWS/VBS 应为静音
   - 48k 回归: 用 --root 指原仓库或副本分别跑, 再比对 JSON
     (本脚本只跑一遍; 回归比对见 verify_96k_compare.py 的做法,
     即两次运行后比 peak/RMS/max_abs_diff)
@@ -230,13 +232,32 @@ def main(argv=None):
                 m["table"] = desc.get("table")
             res["cases"][f"chain192k:{key}"] = m
             print(f"chain 192k {key}: {m}", flush=True)
-        # 图示 EQ 192k 应拒绝
-        try:
-            eq_mod.graphic_eq_for_preset("POP", sample_rate=sr)
-            res["cases"]["eq192k:POP"] = {"error": "未拒绝 (不应发生)"}
-        except ValueError as e:
-            res["cases"]["eq192k:POP"] = {"refused_as_expected": str(e)}
-            print(f"eq 192k POP 拒绝如预期: {e}", flush=True)
+        # 图示 EQ 192k 用 v0.4.0 推导表 (不再拒绝): POP 正弦稳态增益
+        # 应与 48k 同量级, 且系数与 48k 表不同 (不是拿 48k 表冒充)。
+        # 注意: 手机 native 在 192k 时实际用 48k 表 (分发器把
+        # SampleRateType 3 落到 48k 分支), 推导表是"正确的 192k 实现",
+        # 不复现原生 192k 音色; 这里只验推导表本身的行为。
+        eq192 = eq_mod.graphic_eq_for_preset("POP", sample_rate=sr)
+        eq48 = eq_mod.graphic_eq_for_preset("POP", sample_rate=48000)
+        out192 = {}
+        for f in (1000.0, 8000.0, 125.0):
+            n = sr
+            t = np.arange(n) / sr
+            s = 0.3 * np.sin(2 * np.pi * f * t)
+            sig = np.repeat(s[:, None], 2, axis=1)
+            y = eq_mod.graphic_eq_for_preset(
+                "POP", sample_rate=sr).process(sig)
+            steady = y[int(0.5 * sr):, 0]
+            out192[f"{int(f)}Hz_gain"] = round(
+                float(np.sqrt(np.mean(steady ** 2)) / 0.3 * np.sqrt(2)), 4)
+        res["cases"]["eq192k:POP"] = dict(
+            table_source=eq192.describe()["table_source"],
+            coeffs_same_as_48k=(eq192.coeffs == eq48.coeffs),
+            overall_gain=eq192.overall_gain,
+            sine_gains=out192)
+        print(f"eq 192k POP: table_source={eq192.describe()['table_source']}, "
+              f"coeffs_same_as_48k={eq192.coeffs == eq48.coeffs}, "
+              f"sine_gains={out192}", flush=True)
         # SWS/VBS 192k 全零表 -> 静音
         for key in ("surround", "bass"):
             effect = vivo_effects.resolve_effect(key)

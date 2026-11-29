@@ -1,12 +1,38 @@
 #!/usr/bin/env python3
-"""vivo 音乐 gramophone (黑胶/留声机) 链 Python 复现 -- 最佳努力实现, 映射未证实.
+"""vivo 音乐 gramophone (黑胶/留声机) 链 Python 复现 -- 最佳努力实现, 映射已证实为假.
 
-⚠ 映射未证实 (UNCONFIRMED): `gramophone_process` 在已反编译的调用图中
-没有任何调用者 (core_process 也不调它), 属导出但链路外的函数
-(REPORT.md §3.5/§4, native-side.md §6.2/§8 第 4 项)。
-黑胶唱片 (type 102) 是否真走这条链, 没有证据; 本模块只是把导出的
-gramophone_process 函数本身按反编译结果实现出来, 不是已验证的音效映射。
-不要把它当成"黑胶唱片音效已复现"来对外宣称。
+⚠ 结论 (v0.4.0, 交叉引用核查已证实): 黑胶唱片 (type 102) 走 lofi (mode 8),
+不走 gramophone 链。`gramophone_process` 是导出但零调用的死代码:
+  - 地址 (readelf -sW 实测, Ghidra 地址 = 文件偏移 + 0x100000):
+    gramophone_process 0x117cc0、gramophone_init 0x117b50、
+    gramophone_end 0x117b84、gramophone_setstatus 0x117bb8、
+    gramophone_getstatus 0x117bc0、overdrive_process 0x117bfc、
+    bit_shift_porocess 0x117bcc、elliptic_process 0x112334。
+  - .text 全量扫描 (1630 条 BL + 865 条 B, 手工解码 + capstone 交叉验证):
+    gramophone 五函数 BL/B 调用点 0 个; 对照组均命中 (overdrive ×4、
+    bit_shift ×4 全在 gramophone_process 内; elliptic_process ×12,
+    4 个在 gramophone_process 内、8 个在 remove_high_freq_process 内)。
+  - 间接调用同样为零: .text 内 6 条 BLR/BR 全在 init stub / butter_*
+    跳转表内; 176 条 ADRP + 51 条 ADR 没有任何一条取过 gramophone 等
+    函数所在页的地址; .data/.rodata/.got/.init_array/.fini_array 内
+    逐段搜 15 个目标地址值, 唯一命中是各函数自身的 .dynsym st_value;
+    readelf -r 全库 25 条重定位无一指向相关函数。
+  - APK 内其余 40 个 .so (nm -D + readelf + strings) 命中 0; dex
+    字符串表 grep "gramophone" 命中 0。
+  - 正向确认 lofi 链: update_parameter 的 mode 8 分支调
+    lofi_init(sr, 2, 0xf0) (BL @文件偏移 0x2769c, Ghidra 0x12769c,
+    指针存入 vivo_hp_effect_t+0x70); core_process 在 +0x70 非 NULL 时
+    调 lofi_process (BL @0x281c8, Ghidra 0x1281c8)。服务端 type 102
+    的 params 是 "8" → mode 8 (server_sound_effects.json), 与之闭环。
+  - 唯一例外: elliptic_* 本身不是死代码, 它经 howling_canceling_*
+    → remove_high_freq_process 活着, 但那条链与 gramophone 无关
+    (啸叫抑制模块)。
+  - 旧报告 config-side.md:213 写"黑胶唱片=gramophone"只是按符号名做的
+    推测, 成文时服务端参数尚未拿到, 无调用点证据, 以本次结论为准。
+  唯一未做的是真机运行时录音对照 (静态层面已无可再查的引用)。
+本模块只是把导出的 gramophone_process 函数本身按反编译结果实现出来,
+保留作最佳努力实现 (额外入口 --effect gramophone), 不要把它当成
+"黑胶唱片音效"来用; vivo_effects.py 里黑胶 (vinyl) 仍走 lofi, 不改。
 
 依据 (全部来自反编译, 不编参数):
   - work/ghidra-out/gramophone_process.c (单声道: overdrive -> bit_shift
@@ -178,8 +204,13 @@ class Gramophone:
         return dict(
             effect="gramophone",
             confirmed=False,
-            warning="gramophone_process 在已反编译调用图中无调用者, "
-                    "黑胶唱片是否走此链未证实 (UNCONFIRMED, 最佳努力实现)",
+            warning="gramophone_process 是导出但零调用的死代码 "
+                    "(v0.4.0 交叉引用核查: .text 1630 BL + 865 B 全量扫描, "
+                    "BL/B/BLR/BR/ADRP/ADR、.data/.rodata/.got 指针表、重定位、"
+                    "其余 40 个 .so、dex 字符串表六路全阴性); 黑胶唱片走 lofi "
+                    "(mode 8), 不走此链 (vinyl_uses_gramophone=False)",
+            vinyl_uses_gramophone=False,
+            vinyl_chain="lofi (mode 8, type 102 params '8')",
             chain=["overdrive", "bit_shift", "elliptic"],
             overdrive_thresholds_hex=["0x2aaaaa", "0x555555"],
             overdrive_clip=MAX24,
@@ -270,7 +301,7 @@ def write_wav(path: Path, sr: int, audio: np.ndarray) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        description="vivo gramophone 链 Python 复现 (映射未证实, 见模块头警告)")
+        description="vivo gramophone 链 Python 复现 (导出死代码, 黑胶不走此链, 见模块头)")
     ap.add_argument("input", help="输入 WAV (单声道或立体声)")
     ap.add_argument("output", help="输出 WAV (16-bit 立体声)")
     args = ap.parse_args(argv)

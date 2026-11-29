@@ -49,7 +49,9 @@ BAND_STRIDE = 620          # 31 rows x 20 bytes
 ROW_STRIDE = 20            # 5 int32 coefficients
 N_BANDS = 10
 N_ROWS = 31                # -15 .. +15 dB, row = idx + 15
-CENTRES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+CENTRES = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+# v0.4.0 订正: 中心频率是 16000/2^k (31.25/62.5 Hz, 不是 31/62 Hz),
+# 见 gen_graphic_eq_192k.py (峰值段联合拟合 f0'=62.5024/62.5037/62.5105 Hz)。
 BAND_TYPES = ["low-shelf"] + ["peaking"] * 8 + ["high-shelf"]
 Q28 = 268435456.0
 

@@ -7,7 +7,7 @@ Python replicas of the audio and image algorithms in vivo Gallery and vivo Music
 All parameters were recovered by static reverse engineering (Androguard + Ghidra),
 for learning the algorithms only.
 
-当前版本：**v0.3.0**（见 `CHANGELOG.md`）。
+当前版本：**v0.4.0**（见 `CHANGELOG.md`）。
 
 ## 目录
 
@@ -24,13 +24,15 @@ python3 music/vivo_effects.py --list   # 看 16 个音效的状态
 ```
 
 支持 44.1k / 48k / 96k / 192kHz 立体声 WAV（96k 用 `.so` 里的真 96k
-系数表；192k 图示 EQ 无表会拒绝，SWS/VBS 读全零表输出静音，见
-`music/README.md`）。依赖只有 numpy。
+系数表；192k 图示 EQ 用 v0.4.0 推导表（`music/gen_graphic_eq_192k.py`，
+设计公式重算三张原表 4650/4650 系数逐字相同），注意手机 native 在 192k
+时实际用 48k 表，推导表是“正确的 192k 实现”；SWS/VBS 读全零表输出静音，
+见 `music/README.md`）。依赖只有 numpy。
 
 | 状态 | 音效 |
 |---|---|
 | ✅ 已实现 16 个 | 全部 16 个音效都有参数、都能跑：全景环绕、清澈人声、超重低音、KTV / 演唱会 / 浴室 / 音乐厅 / 健身房 / 图书馆 / 录音棚（7 个混响预设）、HiFi现场（ultra）、黑胶唱片（lofi）、5.1全景（fivepone）、3D旋转（rotate）、民谣 / 古风（图示 EQ） |
-| ⚠️ 仍有未证实处 | 5.1全景的 T2/T3 声道映射、3D旋转的转角设计意图、黑胶唱片是否走 gramophone 链 |
+| ⚠️ 仍有未证实处 | 5.1全景 T2/T3 对应哪几个虚拟声道、3D旋转的绝对角度与前后（转角意图 v0.4.0 已证实为匀速整圈旋转、一圈 21.07 秒；黑胶链 v0.4.0 已证实：只走 lofi，gramophone 是导出死代码） |
 
 音乐厅实测（48kHz）：RT60 3.59s；7 个混响预设 RT60：KTV 2.00、演唱会 2.39、
 浴室 0.74、音乐厅 3.59、健身房 0.90、图书馆 0.91、录音棚 0.92 秒。
@@ -67,7 +69,8 @@ v0.1.0 轻（压缩器前视延迟 + 启动淡入，是 native 行为，不是 b
 - `acdb[1]`（是否叠加参量 EQ 预设）未知，默认 0；需系统侧数据。
   96k/192k 下预设块全零，叠加按 bypass 实现（未确认 native 是否
   fallback，见 `music/eq.py` 的 `peq_overlay` 注释）。
-- 192k：图示 EQ 在 `.so` 里没有系数表，做不了；SWS/VBS 的 sr3 表
+- 192k：图示 EQ 在 `.so` 里没有系数表，v0.4.0 起用推导表（见上；
+  与手机原生行为不同，原生在 192k 时用 48k 表）；SWS/VBS 的 sr3 表
   全零，输出为静音（按全零原样实现，不编造 fallback）。
 - SVC（smart_volume_control）在全部 16 个预设里恒为 0、从来不运行；
   v0.3.0 起有按反编译转写的备用模块 `music/svc.py`（默认关闭，

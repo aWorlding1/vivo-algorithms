@@ -1,5 +1,5 @@
 {
-  "root": "/home/hatch/workspace/vivo-algorithms/music",
+  "root": "/home/hatch/workspace/vivo-algorithms",
   "cases": {
     "reverb96k:ktv": {
       "peak": 0.440927,
@@ -11,7 +11,7 @@
         "rms": 0.193779,
         "clipped": 0
       },
-      "seconds": 4.9
+      "seconds": 4.4
     },
     "reverb96k:concert": {
       "peak": 0.496055,
@@ -23,7 +23,7 @@
         "rms": 0.206663,
         "clipped": 0
       },
-      "seconds": 4.7
+      "seconds": 5.1
     },
     "reverb96k:bathroom": {
       "peak": 0.364096,
@@ -35,7 +35,7 @@
         "rms": 0.192883,
         "clipped": 0
       },
-      "seconds": 4.7
+      "seconds": 5.1
     },
     "reverb96k:concert_hall": {
       "peak": 0.455556,
@@ -47,7 +47,7 @@
         "rms": 0.199442,
         "clipped": 0
       },
-      "seconds": 4.5
+      "seconds": 4.8
     },
     "reverb96k:gym": {
       "peak": 0.421356,
@@ -59,7 +59,7 @@
         "rms": 0.198363,
         "clipped": 0
       },
-      "seconds": 4.5
+      "seconds": 6.0
     },
     "reverb96k:library": {
       "peak": 0.499155,
@@ -71,7 +71,7 @@
         "rms": 0.207181,
         "clipped": 0
       },
-      "seconds": 4.4
+      "seconds": 5.1
     },
     "reverb96k:studio": {
       "peak": 0.466311,
@@ -83,7 +83,7 @@
         "rms": 0.194745,
         "clipped": 0
       },
-      "seconds": 4.5
+      "seconds": 4.6
     },
     "chain96k:eq_pop": {
       "peak": 0.651905,
@@ -91,7 +91,7 @@
       "clipped": 0,
       "impulse_peak": 0.24848,
       "impulse_rms": 0.000523,
-      "seconds": 0.9
+      "seconds": 1.1
     },
     "chain96k:voice": {
       "peak": 0.531606,
@@ -107,7 +107,7 @@
       "clipped": 0,
       "impulse_peak": 0.12341,
       "impulse_rms": 0.000287,
-      "seconds": 4.1
+      "seconds": 4.8
     },
     "chain96k:surround": {
       "peak": 0.346562,
@@ -116,7 +116,7 @@
       "impulse_peak": 0.165354,
       "impulse_rms": 0.000398,
       "crossfeed_delay": 47,
-      "seconds": 6.3
+      "seconds": 7.0
     },
     "chain96k:vinyl": {
       "peak": 0.291299,
@@ -124,7 +124,7 @@
       "clipped": 0,
       "impulse_peak": 0.180328,
       "impulse_rms": 0.003585,
-      "seconds": 1.0
+      "seconds": 1.3
     },
     "chain96k:fivepone": {
       "peak": 0.429659,
@@ -141,7 +141,7 @@
       "impulse_peak": 0.203297,
       "impulse_rms": 0.000604,
       "seconds_per_circle": 10.533333333333333,
-      "seconds": 1.0
+      "seconds": 1.3
     },
     "chain96k:hifi": {
       "peak": 0.695785,
@@ -226,7 +226,14 @@
       "table": "B (192k, +0x14==3)"
     },
     "eq192k:POP": {
-      "refused_as_expected": "采样率 192000 不支持: 图示 EQ 表只有 44.1 kHz / 48 kHz / 96 kHz (96 kHz 表在 .so 0x131c00 处); 192 kHz 在 .so 里没有对应的系数表与 setter 函数, 无法实现, 不要用 48 kHz 表冒充。"
+      "table_source": "derived (gen_graphic_eq_192k.py, NOT an original .so table; native at 192k uses the 48k table)",
+      "coeffs_same_as_48k": false,
+      "overall_gain": 0.6776123046875,
+      "sine_gains": {
+        "1000Hz_gain": 1.0894,
+        "8000Hz_gain": 1.3307,
+        "125Hz_gain": 0.4619
+      }
     },
     "chain192k:surround": {
       "peak": 0.0,
@@ -282,5 +289,5 @@
       "clipped": 0
     }
   },
-  "total_seconds": 75.1
+  "total_seconds": 82.6
 }

@@ -29,10 +29,11 @@
 
 只支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声 WAV
 (采样率按 SampleRateType 查表, native-side.md §1.2)。
-192 kHz 的限制见各模块: 图示 EQ 无表, 拒绝; SWS/VBS 读全零表,
-输出为静音; 参量 EQ 预设叠加全零, bypass; 其余模块按写死采样数
-(混响延迟、FFT 点数、240 帧块、1920 采样前视) 照常工作, 时间量
-随采样率缩短。
+192 kHz 的限制见各模块: 图示 EQ 用 v0.4.0 推导表 (gen_graphic_eq_192k.py,
+注意手机 native 在 192k 时实际用 48k 表, 推导表是"正确的 192k 实现",
+不复现原生 192k 音色); SWS/VBS 读全零表, 输出为静音; 参量 EQ 预设
+叠加全零, bypass; 其余模块按写死采样数 (混响延迟、FFT 点数、240 帧块、
+1920 采样前视) 照常工作, 时间量随采样率缩短。
 
 用法:
   python3 vivo_effects.py --list
@@ -41,7 +42,7 @@
   python3 vivo_effects.py --effect concert_hall input.wav output.wav
   python3 vivo_effects.py --effect 流行 input.wav output.wav   # mode 5 图示 EQ 预设
   python3 vivo_effects.py --effect ktv --acdb1 3 input.wav output.wav
-  python3 vivo_effects.py --effect 黑胶唱片 input.wav output.wav  # mode 8 lofi, 服务端参数已拿到
+  python3 vivo_effects.py --effect 黑胶唱片 input.wav output.wav  # mode 8 lofi; gramophone 链经 v0.4.0 核查为导出死代码, 黑胶不走它
   python3 vivo_effects.py --effect 民谣 input.wav output.wav        # mode 5 图示 EQ, 服务端参数已拿到
 """
 import argparse
@@ -94,7 +95,8 @@ EFFECTS = [
     dict(key="vinyl", name_zh="黑胶唱片", name_en="Turntable",
          type=102, mode=8, status="implemented", param_string="102;8;0;8",
          builder="lofi", note="服务端 list.do 2026-11-29: params \"8\" -> mode 8 lofi "
-         "(带限+噪声+爆音)。gramophone 链另见 --effect gramophone, 其调用关系未证实"),
+         "(带限+噪声+爆音)。gramophone 链经 v0.4.0 交叉引用核查为导出死代码 "
+         "(gramophone_process @0x117cc0 零调用, 见 gramophone.py), 黑胶只走 lofi"),
     dict(key="folk", name_zh="民谣", name_en="Folk",
          type=400, mode=5, status="implemented", param_string="400;5;0;-6,-3,-3,-2,2,0,3,2,2,0,",
          builder="graphic_eq_idxs:-6,-3,-3,-2,2,0,3,2,2,0",
@@ -167,10 +169,11 @@ _ALIASES.update({
 
 # 不在截图 16 个内的额外入口
 EXTRA_EFFECTS = {
-    "gramophone": dict(key="gramophone", name_zh="留声机链 (gramophone, 未证实)",
+    "gramophone": dict(key="gramophone", name_zh="留声机链 (gramophone, 导出死代码)",
                        name_en="gramophone", type=None, mode=None, status="partial",
                        param_string=None, builder="gramophone",
-                       note="导出但链路外函数, 黑胶唱片是否走此链未证实; 最佳努力实现"),
+                       note="导出但零调用的死代码 (v0.4.0 交叉引用核查证实), "
+                            "黑胶唱片不走此链, 只走 lofi; 本入口为最佳努力实现, 保留作对照"),
     "eq_pop": dict(key="eq_pop", name_zh="图示 EQ 流行", name_en="Graphic EQ POP",
                    type=21, mode=5, status="implemented", param_string=None,
                    builder="graphic_eq:POP", note="mode 5 图示 EQ 预设 POP"),
@@ -340,7 +343,7 @@ def list_effects():
         print(f"  type {str(e['type']):>4}  mode {str(e['mode']):>4}  "
               f"[{e['status']:>11}]  {e['name_zh']} ({e['name_en']})")
         print(f"           {e['note']}")
-    print("额外入口: --effect gramophone (留声机链, 未证实), "
+    print("额外入口: --effect gramophone (留声机链, 导出死代码, 黑胶不走此链), "
           "--effect eq:POP|ROCK|DANCE|BLUE|CLASSIC|ELECTRONIC|JAZZ|SLOW|COUNTRY|CUSTOM "
           "或 eq:21..eq:29 (mode 5 图示 EQ 预设)")
 

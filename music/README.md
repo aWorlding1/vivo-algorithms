@@ -20,8 +20,10 @@ python3 vivo_effects.py --effect gramophone input.wav output.wav  # 留声机链
 
 只支持 44.1 kHz / 48 kHz / 96 kHz / 192 kHz 立体声 WAV。
 96k 用 `.so` 里的真 96k 系数表（图示 EQ 0x131c00、SWS/VBS 分频表、
-参量 EQ 预设块全零→bypass）；192k 图示 EQ 无表会拒绝，SWS/VBS
-读全零表输出静音（见 `verify_96k.py` 与 `verification_96k.json`）。
+参量 EQ 预设块全零→bypass）；192k 图示 EQ 用 v0.4.0 推导表
+（`gen_graphic_eq_192k.py`，设计公式重算三张原表 4650/4650 系数
+逐字相同；**注意手机 native 在 192k 时实际用 48k 表**，见下），
+SWS/VBS 读全零表输出静音（见 `verify_96k.py` 与 `verification_96k.json`）。
 `--acdb1 1..22` 可在 mode 1/2/4 的音效前叠加一份参量 EQ 预设
 (各音效实际的 `acdb[1]` 由系统侧 `com.vivo.audiofx` 填写, APK 内未知,
 默认 0 = 不叠加；96k/192k 下预设块全零，叠加即 bypass)。
@@ -41,7 +43,7 @@ v0.2.0 起链路末尾是压缩器 + 平滑音量 (`dynamics.py`)，不再是总
 | 1 | 全景环绕 | 1 | 1 | ✅ 已实现 | SWS, 写死值 dc 0x1000 / cfn 0x1000 / er dry 0x1a00 / wet 0x600 / roomsize 0x1c00 / damp 0x1000; 总增益 0.631; 串 `1;1;0;` |
 | 2 | 清澈人声 (本地版) | 3 | 3 | ✅ 已实现 | mode-3 专用参量 EQ 表 (活跃段 [0,2,3,4,5,6]); 总增益 0.7773; 串 `3;3;0;`。服务端版 type 104 params `"3"` → mode 3, 与本地版相同 |
 | 3 | HiFi现场 | 101 | 7 | ✅ 已实现 | 服务端 list.do 2026-11-29: params `"7"` → mode 7 ultra_freq |
-| 4 | 黑胶唱片 | 102 | 8 | ✅ 已实现 | 服务端 list.do 2026-11-29: params `"8"` → mode 8 lofi (带限 800 Hz–10 kHz + 低通噪声 + 爆音)。gramophone 链另见下, 调用关系未证实 |
+| 4 | 黑胶唱片 | 102 | 8 | ✅ 已实现 | 服务端 list.do 2026-11-29: params `"8"` → mode 8 lofi (带限 800 Hz–10 kHz + 低通噪声 + 爆音)。**v0.4.0 交叉引用核查证实黑胶只走 lofi**：`gramophone_process` (@Ghidra 0x117cc0) 在 `.text` 全量扫描 (1630 BL + 865 B)、ADRP/ADR、`.data`/`.rodata`/`.got` 指针表、重定位、其余 40 个 `.so`、dex 字符串表六路全零引用，是导出死代码；正向确认 mode 8 → `lofi_init(sr,2,0xf0)` (BL @0x2769c) 与 core_process → `lofi_process` (BL @0x281c8)。gramophone 入口保留作最佳努力实现，不并入黑胶 |
 | 5 | 民谣 | 400 | 5 | ✅ 已实现 | 服务端 list.do 2026-11-29: params `"-6,-3,-3,-2,2,0,3,2,2,0,"` → mode 5 图示 EQ (10 段增益即 params 本身) |
 | 6 | 古风 | 401 | 5 | ✅ 已实现 | 服务端 list.do 2026-11-29: params `"-5,-5,0,3,3,0,-2,4,0,-3,"` → mode 5 图示 EQ |
 | 7 | 5.1全景 | 100 | 6 | ✅ 已实现 | 服务端 list.do 2026-11-29: params `"6"` → mode 6 fivepone (N=1024, 3 张表); 但 T2/T3 对应哪几个 5.1 虚拟声道未证实 |
@@ -56,9 +58,11 @@ v0.2.0 起链路末尾是压缩器 + 平滑音量 (`dynamics.py`)，不再是总
 | 16 | 图书馆 | 9 | 4 | ✅ 已实现 | 混响 `3294,7052,1140,5152,8192,704`; feedback 0.820; width 8192; RT60 0.91 s |
 
 额外入口 (不在截图 16 个内): `--effect gramophone` (留声机链,
-导出但链路外函数, 黑胶唱片是否走此链**未证实**);
+**v0.4.0 已证实为导出死代码**，黑胶唱片不走此链，见上；入口保留作
+最佳努力实现与对照);
 `--effect eq:POP|ROCK|DANCE|BLUE|CLASSIC|ELECTRONIC|JAZZ|SLOW|COUNTRY|CUSTOM`
-或 `eq:21`…`eq:29` (mode 5 图示 EQ, 10 组预设全做, 见 `eq.py`)。
+或 `eq:21`…`eq:29` (mode 5 图示 EQ, 10 组预设全做, 见 `eq.py`；
+192k 下 POP 等预设用推导表)。
 注意: 任务书说的 "11 组" 是误数, type 20–29 共 10 组
 (CUSTOM + POP/ROCK/DANCE/BLUE/CLASSIC/ELECTRONIC/JAZZ/SLOW/COUNTRY)。
 
@@ -82,6 +86,7 @@ v0.2.0 起链路末尾是压缩器 + 平滑音量 (`dynamics.py`)，不再是总
 | `graphic_eq_tables.json` / `peq_presets.json` / `sws_tables.json` / `vbs_tables.json` / `lofi_tables.json` / `fft_tables.npz` + `.json` | 从 `.so` 提取的系数表 (含 Ghidra 地址) |
 | `server_sound_effects.json` | 服务端 `list.do` 公开接口响应 (2026-11-29, 无账号/无 cookie): 9 个服务端音效的 number/name/type/params (icon 链接已略去) |
 | `extract_graphic_eq.py` / `extract_fft_tables.py` | 表提取脚本 (参量 EQ 表复用 `../replica/extract_peq.py`) |
+| `gen_graphic_eq_192k.py` | v0.4.0 新增: 192k 图示 EQ 推导表生成脚本 (设计公式 + `int(coef×(2^28−1))` 向零截断; 跑 44100/48000/96000 与 `.so` 原表逐字相同, 跑 192000 得推导表) |
 | `README_fft.md` / `verify_fft_fx.py` | FFT 三模块的专项说明与验证 (fivepone/rotate/ultra 的逐项 partial 清单) |
 
 ## 验证结果 (统一验证 `verify_all.py`, 48 kHz, 和弦 440+554+659+880 Hz)
@@ -111,7 +116,13 @@ v0.2.0 起链路末尾是压缩器 + 平滑音量 (`dynamics.py`)，不再是总
 | 图示 EQ POP | — | 0.652 / 0.233 | 1.000 | 各段中心增益与理论级联差 ≤0.02 dB (含 −3.379 dB 补偿增益) |
 | 图示 EQ ROCK / CLASSIC | — | 0.352 / 0.109, 0.445 / 0.153 | 1.000 | 同上 |
 
-统一验证 40 条全部跑通, 0 个 error。96k 验证见 `verification_96k.json`
+统一验证 40 条全部跑通, 0 个 error。v0.4.0 起另有两项专项（见
+`verification_results.json` 的 `vinyl_gramophone` 与 `graphic_eq_192k`
+段，均全过）：黑胶链路（builder=lofi、串 `102;8;0;8`、和弦峰值
+lofi 0.307 vs gramophone 0.934、两链 max|diff|=0.797）与 192k 图示 EQ
+（重算三张原表 4650/4650 逐字相同、192k 自检全过、POP 正弦增益
+192k/48k 比值 1.0001/1.0211/1.0002、推导表 vs 原生 48k 表在 192k 下
+max|diff|=0.4133）。96k 验证见 `verification_96k.json`
 (`verify_96k.py --root . --out verification_96k.json`): 96k 混响 RT60
 为 48k 的一半——KTV 1.00、演唱会 1.20、浴室 0.37、音乐厅 1.80、健身房
 0.45、图书馆 0.46、录音棚 0.46 s；96k 和弦全链峰值/RMS 均无削波；
@@ -156,13 +167,28 @@ mode 5 满幅限幅峰值 0.908、mode 4 满幅 0.789、小信号比值 1.001、
   rotate 之后、compressor 之前）。注意冷启动行为：当前增益初值是 0，
   能量不超阈值的块会把增益冻结在 0；且逐采样 Python int 循环很慢，
   长音频慎用。
-- **96k/192k** (v0.3.0 已实现): 图示 EQ 用 `.so` 0x131c00 的真 96k 表
-  （已逐字节验过）；SWS crossfeed 延迟 96k 查表 47 样本；VBS 用真 96k
-  分频表；清澈人声 mode 3 按 native 二分选择用表 B；参量 EQ 预设块
-  2（96k）/块 3（192k）全零，叠加按 bypass 实现（native 是否 fallback
-  到 sr1 表未确认，见 `eq.py` 的 `peq_overlay` 注释）。192k 图示 EQ
-  在 `.so` 里没有系数表与 setter 函数，做不了，明确拒绝；SWS/VBS 的
-  sr3 表全零，按全零原样实现，输出为静音。
+- **96k/192k** (v0.3.0 已实现, v0.4.0 补 192k 图示 EQ): 图示 EQ 用
+  `.so` 0x131c00 的真 96k 表（已逐字节验过）；SWS crossfeed 延迟 96k
+  查表 47 样本；VBS 用真 96k 分频表；清澈人声 mode 3 按 native 二分选择
+  用表 B；参量 EQ 预设块 2（96k）/块 3（192k）全零，叠加按 bypass 实现
+  （native 是否 fallback 到 sr1 表未确认，见 `eq.py` 的 `peq_overlay`
+  注释）。**192k 图示 EQ（v0.4.0）**：`.so` 里没有系数表与 setter
+  函数（`equalizer_set_param_index` 只有 44100/48000/96000 三变体，
+  分发器 `param_3==0→44100；==2→96000；其他→48000`，SampleRateType 3
+  落到 48k 分支；96k 表后 0x33448–0x33D70 是调试字符串/FFT 位反转表/
+  twiddle 表，无表可容），但 44.1k/48k/96k 三张原表遵循同一设计公式——
+  峰值段 RBJ 结构、α=sin(w0)/4·10^(|G|/40)（等效 Q=2·10^(−|G|/40)，
+  **不是常数 Q**，常数 Q 拟合最差段误差达 6×10⁷ Q28 ints）、搁架段固定
+  原型分母（原型 Q=1/√2）、G<0 为 G>0 的精确倒数，量化为
+  `int(coef×(2²⁸−1))` 向零截断——同一公式重算三张原表 **4650/4650 个
+  int32 系数逐字相同**，故用它算出 192k 全表并入
+  `graphic_eq_tables.json` 的 `blocks["192000"]`，标注 derived
+  （生成脚本 `gen_graphic_eq_192k.py`，自检全过，段 0 在 DC 处
+  +14.9825/−15.0135 dB，在 0.05 dB 容差内）。**注意**：手机 native 在
+  192k 时实际用 48k 表（中心频率等效 ×4），推导表是“正确的 192k 实现”，
+  不复现手机原生 192k 音色（同首歌 POP 和弦，推导表 vs 48k 表在 192k
+  下 max|diff|=0.4133）；如需复现原生行为，应继续用 48k 表。
+  SWS/VBS 的 sr3 表全零，按全零原样实现，输出为静音。
 - **`acdb[1]`**: 各音效实际是否叠加参量 EQ 预设、叠加哪一个,
   由系统侧填写, APK 内未知 (默认 0 = 纯 mode 链)。
 - **SWS**: `difference_circuit` IIR[6] 在 init 建了但 process 不用
@@ -175,8 +201,10 @@ mode 5 满幅限幅峰值 0.908、mode 4 满幅 0.789、小信号比值 1.001、
   与 scipy 差 < 2e-16); **噪声低通实为 300 Hz, 不是报告写的 800 Hz**
   (`lofi_init.c` 调 `butter_setparameter(fs, 300, 800, …, 2, 0)`,
   只用第一个频率; 实测噪声谱 −3 dB 点 304.7 Hz)。
-- **gramophone**: 链路外函数, 无调用者, 黑胶唱片是否走此链未证实;
-  elliptic 系数缩放 Q20 为推导假设。
+- **gramophone**: **v0.4.0 已证实为导出死代码**（见上：六路引用全阴性；
+  elliptic 本身经 howling_canceling 活着，与 gramophone 无关）；
+  elliptic 系数缩放 Q20 为推导假设。黑胶唱片只走 lofi，
+  不走此链；`gramophone.py` 保留作最佳努力实现与对照。
 - **fivepone**: 引擎与混合公式已由 `.c` 逐字确认, 但 T2/T3 对应哪几个
   5.1 虚拟声道在 `.so` 内无任何标注; Nyquist bin-512 系数越界读出
   (T2 溢入 T3, T3 溢入 rotate-mid), 已按原文转写。
@@ -222,6 +250,16 @@ mode 5 满幅限幅峰值 0.908、mode 4 满幅 0.789、小信号比值 1.001、
     不是 init 的 95 样本。
 11. ultra 常数 [0x2d]/[0x2e] 是追踪器 slew 除数, 不是
     "1.69–12.28 kHz 带边界"; 6000 Hz bin 只是追踪器初值, 不是带边。
+12. 图示 EQ 中心频率是 16000/2ᵏ，即 **31.25/62.5 Hz**，不是报告写的
+    31/62 Hz（峰值段联合拟合 f0′=62.5024/62.5037/62.5105 Hz，三表一致；
+    段 0 原型反解 31.2510/31.2507 Hz；v0.4.0，见 `gen_graphic_eq_192k.py`）。
+    `eq.py` 的 `CENTRES` 与 `graphic_eq_tables.json` 的 `centres_hz`
+    已订正；运行时解释（系数 ÷2²⁸）不受影响。
+13. 图示 EQ 系数生成器的 Q28 标度是 **2²⁸−1（268435455），向零截断**，
+    不是 2²⁸：用 `int(coef×(2²⁸−1))` 复现率 100.0%（4650/4650），
+    用 2²⁸+四舍五入仅 2.6% 精确、最大差 3~5 ints。运行时系数仍按
+    ÷2²⁸ 解释（相对差 3.7e-9，可忽略）；`graphic_eq_tables.json` 头注
+    的 "Q28 (2**28 = 1.0)" 指运行时标度，生成标度见 `gen_graphic_eq_192k.py`。
 
 ## 还缺什么 (要补需系统侧日志, 与 REPORT §7 一致)
 

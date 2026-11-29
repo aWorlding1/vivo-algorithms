@@ -1,5 +1,80 @@
 # Changelog
 
+## v0.4.0 (2026-11-29)
+
+### 新增
+- **黑胶链路已证实：黑胶唱片只走 lofi，不走 gramophone**（`music/gramophone.py`
+  模块头、`music/README.md`）：`gramophone_process`（Ghidra 0x117cc0）是导出
+  但零调用的死代码——`.text` 全量扫描（1630 条 BL + 865 条 B，手工解码 +
+  capstone 交叉验证）BL/B 调用点 0 个；6 条 BLR/BR 全在 init stub /
+  butter_* 跳转表内；176 条 ADRP + 51 条 ADR 无一取过 gramophone 等函数
+  地址；`.data`/`.rodata`/`.got`/`.init_array`/`.fini_array` 内逐段搜 15 个
+  目标地址值，唯一命中是各函数自身的 `.dynsym st_value`；全库 25 条重定位
+  无一指向相关函数；APK 内其余 40 个 `.so` 与 dex 字符串表命中均为 0。
+  正向确认：update_parameter 的 mode 8 分支调 `lofi_init(sr, 2, 0xf0)`
+ （BL @文件偏移 0x2769c），core_process 在 `+0x70` 非 NULL 时调
+  `lofi_process`（BL @0x281c8）；服务端 type 102 的 params 是 `"8"` →
+  mode 8，与之闭环。`vivo_effects.py` 里黑胶链路本来就是 lofi，无需改；
+  `gramophone.py` 与 `--effect gramophone` 保留作最佳努力实现与对照。
+  旧报告 config-side.md:213 的“黑胶唱片=gramophone”只是按符号名做的推测，
+  无调用点证据，以本次结论为准。唯一未做的是真机运行时录音对照。
+  新增验证专项 `verify_all.py:test_vinyl_gramophone`（和弦峰值 lofi 0.307
+  vs gramophone 0.934，两链 max|diff|=0.797，全过）。
+- **192k 图示 EQ 推导表**（`music/gen_graphic_eq_192k.py`、
+  `music/graphic_eq_tables.json` 的 `blocks["192000"]`，标注 derived）：
+  44.1k/48k/96k 三张原表遵循同一设计公式——峰值段 RBJ 结构、
+  α=sin(w0)/4·10^(|G|/40)（等效 Q=2·10^(−|G|/40)，**不是常数 Q**，常数 Q
+  拟合最差段误差达 6×10⁷ Q28 ints）、搁架段固定原型分母（原型 Q=1/√2）、
+  G<0 为 G>0 的精确倒数，量化为 `int(coef×(2²⁸−1))` 向零截断——同一公式
+  重算三张原表 **4650/4650 个 int32 系数逐字相同**，故用它算出 192k 全表。
+  自检全过（±15 dB 行在定义频率处，0 dB 行 0 dB，容差 0.05 dB；段 0 在
+  DC 处 +14.9825/−15.0135 dB，在容差内，是 f0 极低 + 192k 量化敏感性）。
+  `GraphicEQ` 接受 192000，POP 正弦稳态增益 192k/48k 比值
+  1.0001/1.0211/1.0002（1000/8000/125 Hz）。**注意**：`.so` 里没有 192k
+  表与 `equalizer_set_param_index_192000`（分发器把 SampleRateType 3
+  落到 48k 分支；96k 表后 0x33448–0x33D70 是调试字符串/FFT 位反转表/
+  twiddle 表，无表可容），手机 native 在 192k 时实际用 48k 表——推导表
+  是“正确的 192k 实现”，不复现手机原生 192k 音色（同首歌 POP 和弦，
+  推导表 vs 48k 表在 192k 下 max|diff|=0.4133）；如需复现原生行为，
+  应继续用 48k 表。`verify_96k.py` 的 192k 图示 EQ 用例相应改为测推导表。
+  新增验证专项 `verify_all.py:test_graphic_eq_192k`（全过）。
+- **fivepone / rotate 未证实点解开**（`music/fft_fx.py`、`music/README_fft.md`、
+  `music/verify_fft_fx.py` 新增 7 个 v0.4.0 测试，全过）：fivepone 混合公式
+  与现有实现逐项相符，无代码 bug；T2 确为**同侧**系数（|T2| 直流 1.31 →
+  3 kHz 以上 2.39–2.40 平台，约 +5.3 dB 高频搁架，相位斜率 +0.0712
+  rad/bin，等效 −11.6 采样）、T3 确为**交叉**系数（|T3| 直流 0.78，峰值
+  0.872 @1.59 kHz，10 kHz 处 −7.1 dB，谷值 0.050 @16.6 kHz；串扰比
+  |T3|/|T2| 单调下降 0.60@DC → 0.042@16–24 kHz；相对 T2 滞后约 +32.4
+  采样 ≈ 0.68 ms）；mid/side 增益 8 kHz 以上 ≈1.19–1.20 近乎直通；
+  +0x90 辅助缓冲经 .c 与机器码双重确认恒为 0（用途仍未证实）；直流增益
+  实测 1.0352（旧措辞“恰为 1.0”已修正）。rotate 步进由机器码确认：每步
+  **79 块**、只用 step 1..50，**一圈 21.07 s @48k**（50×79×256 采样，
+  旧报告的 80 块/步、51 步、约 43 s 是错的，`native-side.md` §5.3/§7
+  已同步订正）；**匀速整圈旋转成立，正弦摆动被排除**（ILD/IPD 均以 50 步
+  为周期，周期 50 正弦拟合 R² 0.989 @469 Hz；ILD 峰值步锁定 step≈1、
+  谷在 step≈26；等效 ITD 0.44–0.67 ms，接近人头上限；小角度与大角度摆
+  动模型均不符）；绝对角度未证实（估计 step 1 θ0≈90°±7°，不要写死）。
+- **两处订正**：图示 EQ 中心频率是 16000/2ᵏ，即 **31.25/62.5 Hz**，不是
+  报告写的 31/62 Hz（`eq.py` 的 `CENTRES` 与 JSON 的 `centres_hz` 已订正）；
+  系数生成器的 Q28 标度是 **2²⁸−1（268435455），向零截断**，不是 2²⁸
+  （用 2²⁸+四舍五入仅 2.6% 精确）；运行时系数仍按 ÷2²⁸ 解释（相对差
+  3.7e-9，可忽略）。
+
+### 仍未解
+- `acdb[1]`（是否叠加参量 EQ 预设）仍未知，默认 0；需系统侧数据。
+  96k/192k 下预设块全零是否 fallback 到 sr1 表未确认。
+- SWS/VBS 的 sr3 表全零是否 fallback 未确认。
+- 压缩器转写置信度：主压缩器约 90%；平滑音量状态机约 85%
+  （`update_smooth_status` 里 state<2 分支的 `当前值:=0x2000` 意图
+  未确认，按代码原样实现）；SVC（smart_volume_control）恒为 0
+  不运行，备用模块未与真实 vivo 机器比对过。
+- fivepone：T2/T3 对应哪几个 5.1 虚拟声道仍未证实（.so 内无标注）；生成两
+  张表的原始解析式、|T3| 在 16.6 kHz 浅谷的成因、+0x90 缓冲的用途、bin 0
+  ×0.5 的设计意图未证实。rotate：绝对角度（step 1 到底多少度）、前/后哪
+  侧是前、首尾高频缝的成因、表的来源、行 51 的来历、bin 0 直流负增益与总
+  增益 0x1430 的选取理由未证实。（转角意图本版已证实为匀速整圈旋转，不再
+  列入未解；黑胶链已于本版证实，不再列入未解。）
+
 ## v0.3.0 (2026-11-29)
 
 ### 新增

@@ -87,15 +87,26 @@ from scipy.signal import lfilter, lfilter_zi
 Q13 = 8192.0
 Q28 = 268435456.0
 
-CENTRES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+CENTRES = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+# 中心频率是 16000/2^k (31.25/62.5 Hz, 不是报告写的 31/62 Hz):
+# 峰值段联合拟合得 f0'=62.5024/62.5037/62.5105 Hz (44.1k/48k/96k),
+# 段 0 原型反解 31.2510/31.2507 Hz (v0.4.0, 见 gen_graphic_eq_192k.py)。
 BAND_TYPES = ["low-shelf"] + ["peaking"] * 8 + ["high-shelf"]
 
 # 图示 EQ 系数表在 .so 里的位置 (Ghidra 地址 = 文件偏移 + 0x100000).
 # 96 kHz 表在 0x131c00 (文件偏移 0x31c00), 已提取并通过自检
 # (±15 dB 行在定义频率处给 ±15.00 dB, 0 dB 行给 0.00 dB, 见
 # extract_graphic_eq.py); 192 kHz 在 .so 里没有对应的表
-# (0x131c00 之后 6200 字节处是日志字符串等数据, 不是系数表,
-# 也没有 equalizer_set_param_index_192000 函数), 故 192k 拒绝。
+# (0x131c00 之后 6200 字节处是日志字符串/FFT 表等数据, 不是系数表,
+# 也没有 equalizer_set_param_index_192000 函数; 分发器把
+# SampleRateType 3 (192k) 落到 48k 分支, 即手机 native 在 192k 时
+# 实际用 48k 表)。v0.4.0 起 192k 用推导表 (gen_graphic_eq_192k.py):
+# 设计公式 + int(coef*(2^28-1)) 向零截断, 同一公式重算 44.1k/48k/96k
+# 三张原表 4650/4650 个 int32 系数逐字相同, 故可信; 但它是"正确的
+# 192k 实现", 不复现手机原生 192k 音色 (原生用 48k 表)。
+# GRAPHIC_EQ_OFFSETS 只列 .so 里真实存在的三张表, 192k 没有偏移,
+# 不要给它编一个; GraphicEQ 的 192k 系数走 graphic_eq_tables.json
+# 的 blocks["192000"] (derived)。
 GRAPHIC_EQ_OFFSETS = {44100: 0x2EB80, 48000: 0x303C0, 96000: 0x31C00}
 GRAPHIC_EQ_BAND_STRIDE = 620   # 31 rows x 20 bytes
 GRAPHIC_EQ_ROW_STRIDE = 20     # 5 int32
@@ -346,12 +357,16 @@ class GraphicEQ:
 
     def __init__(self, sample_rate=48000, idxs=None, preset=None,
                  tables=None, tables_path=None):
-        if sample_rate not in (44100, 48000, 96000):
+        # v0.4.0 起 192000 可用推导表 (blocks["192000"], derived)。
+        # 注意 native 行为: 手机在 192k 时实际用 48k 表 (分发器把
+        # SampleRateType 3 落到 48k 分支, 见模块头), 所以这里的 192k
+        # 输出是"正确的 192k 实现", 不是手机原生 192k 音色; 如需复现
+        # 原生行为, 用 48k 表 (把 blocks["192000"] 换成 blocks["48000"] 传入)。
+        if sample_rate not in (44100, 48000, 96000, 192000):
             raise ValueError(
                 f"采样率 {sample_rate} 不支持: 图示 EQ 表只有 44.1 kHz / "
-                "48 kHz / 96 kHz (96 kHz 表在 .so 0x131c00 处); 192 kHz "
-                "在 .so 里没有对应的系数表与 setter 函数, 无法实现, "
-                "不要用 48 kHz 表冒充。")
+                "48 kHz / 96 kHz 原表 (96 kHz 表在 .so 0x131c00 处) + "
+                "192 kHz 推导表 (gen_graphic_eq_192k.py)。")
         if preset is not None and idxs is not None:
             raise ValueError("preset 与 idxs 只能给一个")
         self.sample_rate = sample_rate
@@ -396,6 +411,10 @@ class GraphicEQ:
         return {
             "mode": 5,
             "sample_rate": self.sample_rate,
+            "table_source": ("derived (gen_graphic_eq_192k.py, NOT an original "
+                             ".so table; native at 192k uses the 48k table)")
+                            if self.sample_rate == 192000 else
+                            "extracted from libvivomusicvafx.so",
             "preset": self.preset_name,
             "preset_type": (PRESETS[self.preset_name]["type"]
                             if self.preset_name else None),

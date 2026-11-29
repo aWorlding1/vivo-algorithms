@@ -204,6 +204,137 @@ def test_dynamics():
     return res
 
 
+def test_vinyl_gramophone():
+    """v0.4.0 新增: 黑胶链路核查 (见 music/gramophone.py 模块头)。
+
+    静态结论: 黑胶唱片 (type 102) 走 lofi (mode 8), gramophone_process
+    是导出但零调用的死代码 (交叉引用六路全阴性)。这里用数值核对两点:
+    (1) 统一入口里黑胶的 builder/param_string 确实是 lofi / "102;8;0;8";
+    (2) 两条链在同一和弦上的输出确实不同 (lofi = 带限 + 噪声,
+    gramophone = 过载 + 1 kHz 带通), 即它们是两条可区分的链,
+    而黑胶用的是其中 lofi 那条。
+    """
+    import gramophone as gram_mod
+    res = {}
+    vinyl = vivo_effects.resolve_effect("黑胶唱片")
+    res["vinyl_builder"] = vinyl["builder"]
+    res["vinyl_param_string"] = vinyl["param_string"]
+    res["vinyl_mode"] = vinyl["mode"]
+    desc = gram_mod.Gramophone().describe()
+    res["gramophone_vinyl_uses_gramophone"] = desc["vinyl_uses_gramophone"]
+    res["gramophone_vinyl_chain"] = desc["vinyl_chain"]
+    sr = 48000
+    sig = chord(2 * sr, sr)
+    out_v, _, _ = vivo_effects.apply_effect(vinyl, sig, sr, dynamics=False)
+    out_g = gram_mod.Gramophone().process(sig)
+    res["vinyl_chord_peak"] = float(np.max(np.abs(out_v)))
+    res["vinyl_chord_rms"] = float(np.sqrt(np.mean(out_v ** 2)))
+    res["gramophone_chord_peak"] = float(np.max(np.abs(out_g)))
+    res["gramophone_chord_rms"] = float(np.sqrt(np.mean(out_g ** 2)))
+    res["chains_max_abs_diff"] = float(np.max(np.abs(out_v - out_g)))
+    # lofi 签名: 和弦基频 440-880 Hz 在 800 Hz-10 kHz 带通外, 应被大幅衰减;
+    # gramophone 的过载 ×4 + 1 kHz 带通则把和弦顶到接近削波。
+    res["vinyl_attenuates_chord"] = res["vinyl_chord_peak"] < 0.45
+    checks = {
+        "builder_is_lofi": res["vinyl_builder"] == "lofi",
+        "param_string_ok": res["vinyl_param_string"] == "102;8;0;8",
+        "mode_is_8": res["vinyl_mode"] == 8,
+        "gramophone_dead_code": res["gramophone_vinyl_uses_gramophone"] is False,
+        "chains_differ": res["chains_max_abs_diff"] > 0.1,
+        "vinyl_attenuates_chord": bool(res["vinyl_attenuates_chord"]),
+        "gramophone_louder": res["gramophone_chord_peak"] > res["vinyl_chord_peak"],
+    }
+    res["checks"] = checks
+    res["all_ok"] = all(checks.values())
+    return res
+
+
+def test_graphic_eq_192k():
+    """v0.4.0 新增: 192k 图示 EQ 推导表核查 (见 gen_graphic_eq_192k.py)。
+
+    (1) 同一公式重算 44.1k/48k/96k 三张原表, 须与 .so 提取的表逐字相同
+    (4650/4650 个 int32 系数); (2) 192k 块在 JSON 里且标注 derived;
+    (3) 192k 块过 extract_graphic_eq.self_check (±15 dB 行在定义频率处,
+    0 dB 行 0 dB, 容差 0.05 dB); (4) POP 在 192k 下的正弦稳态增益与
+    48k 同量级; (5) 与手机原生行为的差别量化: native 在 192k 时实际用
+    48k 表, 推导表是"正确的 192k 实现", 两者输出应不同 (记录 max|diff|)。
+    """
+    import eq as eq_mod
+    import extract_graphic_eq as ex_mod
+    import gen_graphic_eq_192k as gen_mod
+    res = {}
+    tables = eq_mod.load_graphic_eq_tables()
+    regen = {}
+    for sr in (44100, 48000, 96000):
+        gen = gen_mod.table(sr)
+        ref = tables["blocks"][str(sr)]["bands"]
+        exact = sum(1 for b in range(10) for r in range(31) for c in range(5)
+                    if gen[b][r][c] == ref[b][r][c])
+        regen[str(sr)] = exact
+    res["regen_exact_44100"] = regen["44100"]
+    res["regen_exact_48000"] = regen["48000"]
+    res["regen_exact_96000"] = regen["96000"]
+    res["regen_total_exact"] = sum(regen.values())
+    res["regen_total"] = 4650
+    res["has_192k_block"] = "192000" in tables["blocks"]
+    res["derived_note_present"] = "192000" in tables.get("derived_blocks", {})
+    res["file_offset_192k_is_null"] = tables.get("file_offsets", {}).get("192000") is None
+    # 192k 自检 (容差 0.05 dB, 与 extract_graphic_eq.self_check 同规则)
+    fails = ex_mod.self_check({"blocks": {"192000": tables["blocks"]["192000"]}})
+    res["self_check_failures_192k"] = fails
+    # 段 0 在 DC 处的偏差 (f0 极低 + 192k 量化敏感, 见 gen 脚本注)
+    b0 = tables["blocks"]["192000"]["bands"][0]
+    res["band0_dc_db_plus15"] = round(ex_mod._hz_gain_db(b0[30], 192000, 0.0), 4)
+    res["band0_dc_db_minus15"] = round(ex_mod._hz_gain_db(b0[0], 192000, 0.0), 4)
+    # POP 正弦稳态增益: 192k 推导表 vs 48k 原表 (同方法, 应同量级)
+    gains = {}
+    for sr in (192000, 48000):
+        for f in (1000.0, 8000.0, 125.0):
+            n = sr
+            t = np.arange(n) / sr
+            s = 0.3 * np.sin(2 * np.pi * f * t)
+            sig = np.repeat(s[:, None], 2, axis=1)
+            y = eq_mod.graphic_eq_for_preset("POP", sample_rate=sr).process(sig)
+            steady = y[int(0.5 * sr):, 0]
+            gains[f"{sr}_{int(f)}Hz"] = round(
+                float(np.sqrt(np.mean(steady ** 2)) / 0.3 * np.sqrt(2)), 4)
+    res["sine_gains"] = gains
+    res["sine_gain_ratios_192k_vs_48k"] = {
+        f"{int(f)}Hz": round(gains[f"192000_{int(f)}Hz"] / gains[f"48000_{int(f)}Hz"], 4)
+        for f in (1000.0, 8000.0, 125.0)}
+    eq192 = eq_mod.graphic_eq_for_preset("POP", sample_rate=192000)
+    res["table_source_192k"] = eq192.describe()["table_source"]
+    # 与原生行为的差别: 192k 下用 48k 表 (手机实际做法) vs 推导表
+    tables_native = json.loads(json.dumps(tables))
+    tables_native["blocks"]["192000"] = tables_native["blocks"]["48000"]
+    eq_native = eq_mod.GraphicEQ(sample_rate=192000, preset="POP",
+                                 tables=tables_native)
+    sr = 192000
+    sig = chord(int(1.5 * sr), sr)
+    out_derived = eq192.process(sig)
+    out_native = eq_native.process(sig)
+    res["derived_vs_native48k_max_abs_diff"] = float(
+        np.max(np.abs(out_derived - out_native)))
+    res["derived_vs_native48k_peak"] = (float(np.max(np.abs(out_derived))),
+                                        float(np.max(np.abs(out_native))))
+    checks = {
+        "regen_exact": res["regen_total_exact"] == 4650,
+        "has_192k_block": bool(res["has_192k_block"]),
+        "derived_marked": bool(res["derived_note_present"])
+                           and res["file_offset_192k_is_null"],
+        "self_check_ok": res["self_check_failures_192k"] == [],
+        "band0_dc_within_tol": (abs(res["band0_dc_db_plus15"] - 15.0) <= 0.05
+                                and abs(res["band0_dc_db_minus15"] + 15.0) <= 0.05),
+        "sine_gains_same_order": all(
+            0.8 < res["sine_gain_ratios_192k_vs_48k"][k] < 1.25
+            for k in res["sine_gain_ratios_192k_vs_48k"]),
+        "derived_differs_from_native": res["derived_vs_native48k_max_abs_diff"] > 0.01,
+    }
+    res["checks"] = checks
+    res["all_ok"] = all(checks.values())
+    return res
+
+
 def main():
     results = {"generated_by": "verify_all.py",
                "note": "音乐厅 RT60 3.59 s @48k 沿用 ../replica/verification_results.json "
@@ -256,11 +387,41 @@ def main():
         print(f"  {k}: {v}", flush=True)
     print(f"  dynamics checks: {sum(checks.values())}/{len(checks)}", flush=True)
 
+    # --- v0.4.0: 黑胶链路 + 192k 图示 EQ 专项 ---
+    print("=== vinyl + graphic EQ 192k (v0.4.0) ===", flush=True)
+    vinyl_res = test_vinyl_gramophone()
+    results["vinyl_gramophone"] = vinyl_res
+    for k, v in vinyl_res.items():
+        print(f"  vinyl: {k}: {v}", flush=True)
+    eq192_res = test_graphic_eq_192k()
+    results["graphic_eq_192k"] = eq192_res
+    for k, v in eq192_res.items():
+        print(f"  eq192k: {k}: {v}", flush=True)
+
+    # 写出: 与已有的 verification_results.json 合并写入, 不覆盖别人
+    # 的段 (v0.4.0 另一路 fivepone/rotate 的 verify_fft_fx.py 也写
+    # 同一个文件, 键为 v040_tests / engine_self_check; 直接覆盖会
+    # 丢掉那路的结果, 故这里只更新本脚本拥有的键)。
     out_path = HERE / "verification_results.json"
-    out_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"写出 {out_path} ({len(all_res)} 条)")
+    merged = {}
+    if out_path.exists():
+        try:
+            merged = json.loads(out_path.read_text(encoding="utf-8"))
+            if not isinstance(merged, dict):
+                merged = {}
+        except (ValueError, OSError):
+            merged = {}
+    merged.update(results)
+    out_path.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"写出 {out_path} ({len(all_res)} 条, 与已有内容合并)")
     if not dyn_res["all_ok"]:
         print("注意: dynamics 专项有未通过项, 见上面 checks")
+        sys.exit(1)
+    if not vinyl_res["all_ok"]:
+        print("注意: 黑胶链路专项有未通过项, 见上面 checks")
+        sys.exit(1)
+    if not eq192_res["all_ok"]:
+        print("注意: 192k 图示 EQ 专项有未通过项, 见上面 checks")
         sys.exit(1)
 
 
