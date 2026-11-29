@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.npz
+*.wav
+*.mp3
+.DS_Store

@@ -1,0 +1,188 @@
+{
+ "source": "/home/hatch/workspace/rea-music-effects/work/apk/lib/arm64-v8a/libvivomusicvafx.so",
+ "source_sha256": "f368b7a6374dab8e4185cd42558f6e44692c2b7a144b72b7503657283a6ec16d",
+ "source_sha256_expected": "f368b7a6374dab8e4185cd42558f6e44692c2b7a144b72b7503657283a6ec16d",
+ "sha256_match": true,
+ "addressing": "Ghidra address = vaddr + 0x100000; .data tables: file offset = Ghidra address - 0x110000 (second LOAD segment: p_vaddr = file offset + 0x10000). The blanket 'Ghidra = file offset + 0x100000' rule in REPORT.md is only true for .text/.rodata; applying it to these .data tables reads 0x10000 bytes too far and returns rotate-T1 coefficients instead of the fivepone/rotate windows (see module docstring for the evidence).",
+ "tables": {
+  "fivepone_t1": {
+   "ghidra_address": "0x155010",
+   "file_offset": "0x45010",
+   "count_floats": 1024,
+   "bytes": 4096,
+   "min": 0.0,
+   "max": 1.0,
+   "mean": 0.6366192698478699,
+   "first_8": [
+    0.0,
+    0.0030679600313305855,
+    0.0061358800157904625,
+    0.00920374970883131,
+    0.012271540239453316,
+    0.015339209698140621,
+    0.018406730145215988,
+    0.0214740801602602
+   ]
+  },
+  "fivepone_t2": {
+   "ghidra_address": "0x156010",
+   "file_offset": "0x46010",
+   "count_floats": 1024,
+   "bytes": 4096,
+   "min": -2.3954949378967285,
+   "max": 2.3960299491882324,
+   "mean": -0.042563099414110184,
+   "first_8": [
+    1.3019510507583618,
+    0.13160499930381775,
+    1.2835359573364258,
+    0.2635740041732788,
+    1.2535879611968994,
+    0.3961299955844879,
+    1.2131340503692627,
+    0.5292389988899231
+   ]
+  },
+  "fivepone_t3": {
+   "ghidra_address": "0x157010",
+   "file_offset": "0x47010",
+   "count_floats": 1024,
+   "bytes": 4096,
+   "min": -0.8662689924240112,
+   "max": 0.8721240162849426,
+   "mean": -0.006732240319252014,
+   "first_8": [
+    0.7758359909057617,
+    -0.09323299676179886,
+    0.7600129842758179,
+    -0.18534399569034576,
+    0.7338610291481018,
+    -0.2752560079097748,
+    0.6976540088653564,
+    -0.36196398735046387
+   ]
+  },
+  "rotate_mid": {
+   "ghidra_address": "0x158010",
+   "file_offset": "0x48010",
+   "count_floats": 512,
+   "bytes": 2048,
+   "min": 0.0,
+   "max": 1.0,
+   "mean": 0.6366177797317505,
+   "first_8": [
+    0.0,
+    0.006135900039225817,
+    0.012271500192582607,
+    0.0184067003428936,
+    0.024541199207305908,
+    0.030674800276756287,
+    0.03680720180273056,
+    0.04293829947710037
+   ]
+  },
+  "rotate_t1": {
+   "ghidra_address": "0x158810",
+   "file_offset": "0x48810",
+   "count_floats": 26112,
+   "bytes": 104448,
+   "min": -6.8145670890808105,
+   "max": 6.074417591094971,
+   "mean": 1.2149422801144283e-08,
+   "first_8": [
+    -0.44286149740219116,
+    -0.43859508633613586,
+    -0.1641411930322647,
+    0.4643954932689667,
+    0.9882630705833435,
+    1.1952846050262451,
+    1.1752792596817017,
+    0.8805406093597412
+   ]
+  },
+  "rotate_t2": {
+   "ghidra_address": "0x171810",
+   "file_offset": "0x61810",
+   "count_floats": 26112,
+   "bytes": 104448,
+   "min": -7.792545318603516,
+   "max": 7.792545318603516,
+   "mean": 1.0066500966132708e-09,
+   "first_8": [
+    0.0,
+    0.31712839007377625,
+    0.7447237968444824,
+    0.8563780784606934,
+    0.49177199602127075,
+    -0.03659459948539734,
+    -0.5948064923286438,
+    -1.136255145072937
+   ]
+  },
+  "rotate_t3": {
+   "ghidra_address": "0x18a810",
+   "file_offset": "0x7a810",
+   "count_floats": 26112,
+   "bytes": 104448,
+   "min": -7.177646636962891,
+   "max": 6.1683855056762695,
+   "mean": -4.8323771650871095e-09,
+   "first_8": [
+    -0.5996044278144836,
+    -0.28910380601882935,
+    0.4127708971500397,
+    0.729284405708313,
+    0.21707910299301147,
+    -0.5001174211502075,
+    -0.828079879283905,
+    -0.7006767988204956
+   ]
+  },
+  "rotate_t4": {
+   "ghidra_address": "0x1a3810",
+   "file_offset": "0x93810",
+   "count_floats": 26112,
+   "bytes": 104448,
+   "min": -6.757786750793457,
+   "max": 6.757786750793457,
+   "mean": 0.012482701800763607,
+   "first_8": [
+    0.0,
+    0.5523539781570435,
+    0.5426561832427979,
+    -0.16370409727096558,
+    -0.7621725797653198,
+    -0.6370697021484375,
+    -0.07810790091753006,
+    0.5386047959327698
+   ]
+  },
+  "ultra_win": {
+   "ghidra_address": "0x1bc810",
+   "file_offset": "0xac810",
+   "count_floats": 512,
+   "bytes": 2048,
+   "min": 0.0,
+   "max": 1.0,
+   "mean": 0.6366177797317505,
+   "first_8": [
+    0.0,
+    0.0061358800157904625,
+    0.012271540239453316,
+    0.018406730145215988,
+    0.024541230872273445,
+    0.030674800276756287,
+    0.03680722042918205,
+    0.04293825849890709
+   ]
+  }
+ },
+ "notes": {
+  "fivepone_t1": "sine window sin(pi*k/1024), k=0..1023; analysis window (fivepone_process packing) and synthesis window (overlap-add).",
+  "fivepone_t2": "per-bin complex coefficients, interleaved [re0, im0, re1, im1, ...] for bins 0..511; bin 512 (Nyquist) reads past the table: T2[1024..1025] = fivepone_t3[0..1].",
+  "fivepone_t3": "per-bin complex coefficients, interleaved, as fivepone_t2; bin 512 reads T3[1024..1025] = rotate_mid[0..1] (tables are adjacent).",
+  "rotate_mid": "sine window sin(pi*k/512), k=0..511; applied to mid=(L+R)/2 at packing and to both IFFT outputs at overlap-add.",
+  "rotate_t1..t4": "per-step coefficient tables, 51 rows x 512 floats. Step s (1..51) reads float index k+(s-1)*512 for bins k=0..256; outL=(T1+i*T2)*X, outR=(T3+i*T4)*X. Only steps 1..50 are ever used (see fft_fx.py); row 51 is dead data.",
+  "ultra_win": "sine window sin(pi*k/512), k=0..511; analysis and synthesis window."
+ }
+}

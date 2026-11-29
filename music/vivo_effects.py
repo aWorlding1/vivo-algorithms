@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""vivo 音乐全部 16 个音效的统一 Python 复现入口.
+
+依据 (不要自己编参数, 全部来自反编译报告):
+  - /home/hatch/workspace/rea-music-effects/REPORT.md
+  - /home/hatch/workspace/rea-music-effects/work/native-side.md
+  - 各 mode 的实现模块 (同目录): eq.py / sws.py / vbs.py /
+    reverb_presets.py / lofi.py / gramophone.py / fft_fx.py
+  - 音乐厅复现 /home/hatch/workspace/rea-music-effects/replica/concert_hall.py
+
+链路 (按 vivo_hp_effect_core_process 的顺序, REPORT §1.3):
+  参量/图示 EQ (mode 3/5, 或 acdb[1] 在 1..22 时叠加到 mode 1/2/4 之前)
+  -> SWS 与混响二选一 (mode 1 / mode 4)
+  -> fivepone -> ultra_freq -> lofi -> rotate
+  -> 总增益 (各 mode 的 compressor volume 标量; 压缩器本身的动态细节未完全逆向,
+     只取标量, 见 README "未完全复现的部分")
+  -> 平滑音量: 稳态增益 1.0, 只在切换参数时起作用, 本实现不做状态机.
+
+总增益约定 (各模块做法不一致, 在这里统一):
+  - GraphicEQ.process() 内部已乘图示 EQ 整体增益 (calc_gain_from_idxs),
+    其 mode 5 总增益 = 1.0, 链路不再另乘.
+  - ReverbEffect 默认 total_gain=True, 在 process() 内已乘 0.797.
+  - ParamEQMode3 / SWS / VBS / Fivepone / UltraFreq / Rotate 的 process()
+    不应用总增益, 链路在这里乘一次 (见 _apply_total_gain).
+  - Lofi 总增益 1.0; Gramophone 无 mode, 无总增益.
+
+只支持 44.1 kHz / 48 kHz 立体声 WAV (native 的 vafx_hp_effect_init
+要求采样率在 44050-48050 Hz 之间, 否则 bypass; 声道数必须为 2).
+
+用法:
+  python3 vivo_effects.py --list
+  python3 vivo_effects.py --effect 音乐厅 input.wav output.wav
+  python3 vivo_effects.py --effect 7 input.wav output.wav
+  python3 vivo_effects.py --effect concert_hall input.wav output.wav
+  python3 vivo_effects.py --effect 流行 input.wav output.wav   # mode 5 图示 EQ 预设
+  python3 vivo_effects.py --effect ktv --acdb1 3 input.wav output.wav
+  python3 vivo_effects.py --effect 黑胶唱片 input.wav output.wav  # lofi 近似, 见 README
+"""
+import argparse
+import json
+import sys
+import wave
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import eq as eq_mod
+import fft_fx
+import gramophone as gram_mod
+import lofi as lofi_mod
+import reverb_presets
+import sws as sws_mod
+import vbs as vbs_mod
+
+Q13 = 8192.0
+
+# --------------------------------------------------------------------------
+# 16 个音效总表 (REPORT §4; 本地已知的写实数, 服务端未知的写"未知")
+# status: implemented = 本地参数 + 引擎都已实现; partial = 引擎已实现但该音效
+#   的参数/映射未证实 (用最接近的本地模块近似, 见 note); unknown = 无参数,
+#   无法复现 (CLI 拒绝并说明缺什么, 不编造).
+# --------------------------------------------------------------------------
+EFFECTS = [
+    # key, 中文名, type, mode, status, builder, note
+    dict(key="surround", name_zh="全景环绕", name_en="Panoramic surround",
+         type=1, mode=1, status="implemented", param_string="1;1;0;",
+         builder="sws", note="SWS 声场展宽, 写死值见 REPORT §3.3"),
+    dict(key="voice", name_zh="清澈人声", name_en="Clear voice",
+         type=3, mode=3, status="implemented", param_string="3;3;0;",
+         builder="peq_mode3", note="本地版 type 3; 服务端版 type 104 参数未知, 见下"),
+    dict(key="hifi", name_zh="HiFi现场", name_en="Live Hi-Fi",
+         type=101, mode=None, status="unknown", param_string=None,
+         builder=None, note="服务端类型, params 未拿到; 本地只有名字与图标, mode 未证实"),
+    dict(key="vinyl", name_zh="黑胶唱片", name_en="Turntable",
+         type=102, mode=None, status="partial", param_string=None,
+         builder="lofi", note="服务端类型, params 未拿到; 近似: mode 8 lofi (带限+噪声+爆音). "
+         "gramophone 链另见 --effect gramophone, 其调用关系未证实"),
+    dict(key="folk", name_zh="民谣", name_en="Folk",
+         type=400, mode=None, status="unknown", param_string=None,
+         builder=None, note="服务端类型, params 未拿到; 候选 mode 3 参量 EQ, 无参数证据"),
+    dict(key="ancient", name_zh="古风", name_en="Antiquity",
+         type=401, mode=None, status="unknown", param_string=None,
+         builder=None, note="服务端类型, params 未拿到; 候选 mode 3 参量 EQ, 无参数证据"),
+    dict(key="fivepone", name_zh="5.1全景", name_en="5.1 Panoramic",
+         type=100, mode=6, status="partial", param_string=None,
+         builder="fivepone", note="服务端类型, params 未拿到; mode 6 推断 (fivepone 引擎已实现, "
+         "但 T2/T3 对应哪几个 5.1 虚拟声道未证实, 见 fft_fx.py)"),
+    dict(key="bass", name_zh="超重低音", name_en="Mega bass",
+         type=2, mode=2, status="implemented", param_string="2;2;0;",
+         builder="vbs", note="本地版 type 2; 服务端版 type 103 参数可能不同, 未拿到"),
+    dict(key="rotate", name_zh="3D旋转", name_en="3D Rotation",
+         type=105, mode=9, status="partial", param_string=None,
+         builder="rotate", note="服务端类型, params 未拿到; mode 9 推断 (rotate 引擎已实现, "
+         "旋转角设计意图未证实; 一圈约 21.07 s @48k)"),
+    dict(key="studio", name_zh="录音棚", name_en="Recording studio",
+         type=300, mode=None, status="unknown", param_string=None,
+         builder=None, note="服务端类型, params 未拿到; mode 未证实 (可能为小混响 + 干声为主的 EQ, 无证据)"),
+    dict(key="ktv", name_zh="KTV", name_en="KTV",
+         type=4, mode=4, status="implemented", param_string="4;4;0;5447,4523,1242,4551,6702,1536,",
+         builder="reverb:ktv", note="混响 5447,4523,1242,4551,6702,1536; feedback 0.895"),
+    dict(key="concert", name_zh="演唱会", name_en="Concert",
+         type=5, mode=4, status="implemented", param_string="5;4;0;6564,8192,1352,5120,8192,468,",
+         builder="reverb:concert", note="混响 6564,8192,1352,5120,8192,468; feedback 0.934; damp 最高 0.403"),
+    dict(key="bathroom", name_zh="浴室", name_en="Bathroom",
+         type=6, mode=4, status="implemented", param_string="6;4;0;971,8192,2027,3758,2829,1858,",
+         builder="reverb:bathroom", note="混响 971,8192,2027,3758,2829,1858; feedback 0.739; wet 最大"),
+    dict(key="concert_hall", name_zh="音乐厅", name_en="Concert hall",
+         type=7, mode=4, status="implemented", param_string="7;4;0;6785,5254,1435,4702,6771,1024,",
+         builder="reverb:concert_hall", note="混响 6785,5254,1435,4702,6771,1024; feedback 最高 0.941; RT60 3.59 s @48k"),
+    dict(key="gym", name_zh="健身房", name_en="Gym",
+         type=8, mode=4, status="implemented", param_string="8;4;0;2365,7685,1731,4349,6756,1731,",
+         builder="reverb:gym", note="混响 2365,7685,1731,4349,6756,1731; feedback 0.788"),
+    dict(key="library", name_zh="图书馆", name_en="Library",
+         type=9, mode=4, status="implemented", param_string="9;4;0;3294,7052,1140,5152,8192,704,",
+         builder="reverb:library", note="混响 3294,7052,1140,5152,8192,704; feedback 0.820; width 8192"),
+]
+
+# 别名: 中文名 / 英文 key / type 号 / 拼音近似 -> EFFECTS 的 key
+_ALIASES = {}
+for _e in EFFECTS:
+    _ALIASES[_e["key"].lower()] = _e["key"]
+    _ALIASES[_e["name_zh"].lower()] = _e["key"]
+    _ALIASES[_e["name_en"].lower()] = _e["key"]
+    _ALIASES[str(_e["type"])] = _e["key"]
+_ALIASES.update({
+    "surround_360": "surround", "360": "surround", "全景": "surround",
+    "clear_voice": "voice", "人声": "voice",
+    "hifi_live": "hifi", "live_hifi": "hifi",
+    "turntable": "vinyl", "黑胶": "vinyl",
+    "ballad": "folk",
+    "antiquity": "ancient",
+    "51": "fivepone", "5.1": "fivepone", "five_pone": "fivepone",
+    "mega_bass": "bass", "bass": "bass", "低音": "bass",
+    "3d": "rotate", "rotation": "rotate", "旋转": "rotate",
+    "recording_studio": "studio", "录音": "studio",
+    "tour": "concert", "演唱": "concert",
+    "bath": "bathroom",
+    "hall": "concert_hall", "concerthall": "concert_hall",
+    "gymnasium": "gym", "健身": "gym",
+    "图书": "library",
+    # 额外入口 (不在截图 16 个内, 但模块已实现, 供对照/调试)
+    "lofi": "vinyl", "gramophone": "gramophone", "黑胶链": "gramophone",
+})
+
+# 不在截图 16 个内的额外入口
+EXTRA_EFFECTS = {
+    "gramophone": dict(key="gramophone", name_zh="留声机链 (gramophone, 未证实)",
+                       name_en="gramophone", type=None, mode=None, status="partial",
+                       param_string=None, builder="gramophone",
+                       note="导出但链路外函数, 黑胶唱片是否走此链未证实; 最佳努力实现"),
+    "eq_pop": dict(key="eq_pop", name_zh="图示 EQ 流行", name_en="Graphic EQ POP",
+                   type=21, mode=5, status="implemented", param_string=None,
+                   builder="graphic_eq:POP", note="mode 5 图示 EQ 预设 POP"),
+    "eq_rock": dict(key="eq_rock", name_zh="图示 EQ 摇滚", name_en="Graphic EQ ROCK",
+                    type=22, mode=5, status="implemented", param_string=None,
+                    builder="graphic_eq:ROCK", note="mode 5 图示 EQ 预设 ROCK"),
+    "eq_classic": dict(key="eq_classic", name_zh="图示 EQ 古典", name_en="Graphic EQ CLASSIC",
+                       type=25, mode=5, status="implemented", param_string=None,
+                       builder="graphic_eq:CLASSIC", note="mode 5 图示 EQ 预设 CLASSIC"),
+}
+
+
+def resolve_effect(name: str) -> dict:
+    key = str(name).strip().lower()
+    if key in _ALIASES:
+        key = _ALIASES[key]
+    for e in EFFECTS:
+        if e["key"] == key:
+            return dict(e)
+    if key in EXTRA_EFFECTS:
+        return dict(EXTRA_EFFECTS[key])
+    # 图示 EQ 预设: eq:<名> 或 eq<type号>
+    if key.startswith("eq:") or key.startswith("eq"):
+        preset = key[3:].strip(":").upper() if key.startswith("eq:") else key[2:].upper()
+        if preset in eq_mod.PRESETS:
+            return dict(key="graphic_eq", name_zh=f"图示 EQ {preset}",
+                        name_en=f"Graphic EQ {preset}", type=None, mode=5,
+                        status="implemented", param_string=None,
+                        builder=f"graphic_eq:{preset}",
+                        note=f"mode 5 图示 EQ 预设 {preset}")
+        if preset.isdigit() and 20 <= int(preset) <= 29:
+            pname = list(eq_mod.PRESETS)[int(preset) - 20]
+            return dict(key="graphic_eq", name_zh=f"图示 EQ {pname}",
+                        name_en=f"Graphic EQ {pname}", type=int(preset), mode=5,
+                        status="implemented", param_string=None,
+                        builder=f"graphic_eq:{pname}",
+                        note=f"mode 5 图示 EQ 预设 {pname} (type {preset})")
+    raise ValueError(
+        f"未知音效 {name!r}。用 --list 看 16 个音效, 或 --effect eq:POP / eq:21 用图示 EQ 预设。")
+
+
+def build_effect(effect: dict, sample_rate: int, acdb1: int = 0, seed: int = 0):
+    """返回 (module_obj, total_gain, describe_dict)。total_gain 由链路应用,
+    但 ReverbEffect 与 GraphicEQ 内部已应用的除外 (见模块头约定)。"""
+    b = effect["builder"]
+    if b == "sws":
+        m = sws_mod.StereoWidening(sample_rate)
+        return m, m.total_gain, m.describe()
+    if b == "vbs":
+        m = vbs_mod.VirtualBass(sample_rate)
+        return m, m.total_gain, m.describe()
+    if b == "peq_mode3":
+        m = eq_mod.ParamEQMode3(sample_rate)
+        return m, m.total_gain, m.describe()
+    if b and b.startswith("graphic_eq:"):
+        preset = b.split(":", 1)[1]
+        m = eq_mod.graphic_eq_for_preset(preset, sample_rate)
+        return m, m.total_gain, m.describe()
+    if b and b.startswith("reverb:"):
+        preset = b.split(":", 1)[1]
+        m = reverb_presets.ReverbEffect(
+            preset, sample_rate, acdb1=acdb1, total_gain=True,
+            peq_json=HERE / "peq_presets.json")
+        return m, 1.0, m.describe()  # total_gain 已在 process() 内应用
+    if b == "lofi":
+        m = lofi_mod.Lofi(sample_rate, seed=seed)
+        return m, m.total_gain, m.describe()
+    if b == "gramophone":
+        m = gram_mod.Gramophone()
+        return m, 1.0, m.describe()
+    if b == "fivepone":
+        m = fft_fx.Fivepone(sample_rate)
+        return m, m.total_gain, m.describe()
+    if b == "rotate":
+        m = fft_fx.Rotate(sample_rate)
+        return m, m.total_gain, m.describe()
+    if b == "ultra":
+        m = fft_fx.UltraFreq(sample_rate)
+        return m, m.total_gain, m.describe()
+    raise ValueError(f"音效 {effect['name_zh']} 无法构建 (builder={b!r})")
+
+
+def apply_effect(effect: dict, audio: np.ndarray, sample_rate: int,
+                 acdb1: int = 0, seed: int = 0) -> tuple:
+    """跑一个音效, 返回 (output, describe_dict, total_gain_applied)。
+    total_gain_applied 是链路在这里乘的总增益 (ReverbEffect 与 GraphicEQ
+    为 1.0, 因为它们的总增益/整体增益已在 process() 内应用) 。"""
+    if effect["status"] == "unknown":
+        raise ValueError(
+            f"音效 {effect['name_zh']} (type {effect['type']}) 无法复现: "
+            f"{effect['note']} 要补需一次真实的 "
+            "GET https://music.vivo.com.cn/member/soundeffect/list.do 响应 "
+            "(或 SP 里缓存的 ae_list JSON), 拿到它的 params 字符串。")
+    module, total_gain, desc = build_effect(effect, sample_rate, acdb1, seed)
+    out = module.process(audio)
+    if total_gain != 1.0:
+        out = out * total_gain
+    return out, desc, total_gain
+
+
+# --------------------------------------------------------------------------
+# WAV 读写 (只用标准库 wave + numpy, 与 concert_hall.py 一致)
+# --------------------------------------------------------------------------
+def read_wav(path: Path):
+    with wave.open(str(path), "rb") as w:
+        nch, sw, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+        raw = w.readframes(n)
+    if sw == 2:
+        data = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    elif sw == 4:
+        data = np.frombuffer(raw, dtype="<i4").astype(np.float64) / 2147483648.0
+    elif sw == 1:
+        data = (np.frombuffer(raw, dtype=np.uint8).astype(np.float64) - 128.0) / 128.0
+    else:
+        raise ValueError(f"不支持的采样位宽: {sw} 字节")
+    if nch == 1:
+        data = np.repeat(data[:, None], 2, axis=1)
+    elif nch == 2:
+        data = data.reshape(-1, 2)
+    else:
+        raise ValueError(f"不支持的声道数: {nch}")
+    return sr, data
+
+
+def write_wav(path: Path, sr: int, audio: np.ndarray) -> int:
+    clipped = int(np.sum(np.abs(audio) >= 1.0))
+    pcm = np.clip(audio, -1.0, 1.0 - 1.0 / 32768.0)
+    ints = (pcm * 32768.0).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(ints.tobytes())
+    return clipped
+
+
+def list_effects():
+    print("vivo 音乐 16 个音效 (截图列表) — 状态: implemented=已实现, "
+          "partial=引擎已实现但该音效参数/映射未证实, unknown=无参数无法复现")
+    for e in EFFECTS:
+        print(f"  type {str(e['type']):>4}  mode {str(e['mode']):>4}  "
+              f"[{e['status']:>11}]  {e['name_zh']} ({e['name_en']})")
+        print(f"           {e['note']}")
+    print("额外入口: --effect gramophone (留声机链, 未证实), "
+          "--effect eq:POP|ROCK|DANCE|BLUE|CLASSIC|ELECTRONIC|JAZZ|SLOW|COUNTRY|CUSTOM "
+          "或 eq:21..eq:29 (mode 5 图示 EQ 预设)")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="vivo 音乐全部音效 Python 复现 (统一入口)")
+    ap.add_argument("--effect", "-e", default=None, help="音效名/中文名/type 号, 如 音乐厅 / 7 / ktv / eq:POP")
+    ap.add_argument("--list", action="store_true", help="列出 16 个音效总表")
+    ap.add_argument("input", nargs="?", help="输入 WAV (44.1k/48k, 单声道或立体声)")
+    ap.add_argument("output", nargs="?", help="输出 WAV (16-bit 立体声)")
+    ap.add_argument("--acdb1", type=int, default=0,
+                    help="mode 1/2/4 时是否叠加参量 EQ 预设 (0=不叠加, 默认; 1..22=叠加该预设; "
+                         "各音效实际的 acdb[1] 由系统侧填写, APK 内未知)")
+    ap.add_argument("--no-total-gain", action="store_true",
+                    help="关掉总增益 (compressor volume 标量; ReverbEffect 内部的总增益也一并关掉)")
+    ap.add_argument("--seed", type=int, default=0, help="lofi 噪声/爆音随机种子 (默认 0)")
+    args = ap.parse_args(argv)
+
+    if args.list:
+        list_effects()
+        return 0
+    if not args.effect or not args.input or not args.output:
+        ap.error("--effect、输入、输出三个都要给, 或用 --list 只看总表")
+
+    effect = resolve_effect(args.effect)
+    if effect["status"] == "unknown":
+        print(f"音效 {effect['name_zh']} (type {effect['type']}) 无法复现: {effect['note']}")
+        print("要补需一次真实的 GET https://music.vivo.com.cn/member/soundeffect/list.do "
+              "响应 (或 SP 里缓存的 ae_list JSON), 拿到它的 params 字符串。")
+        return 2
+
+    sr, audio = read_wav(Path(args.input))
+    if sr not in (44100, 48000):
+        print(f"采样率 {sr} 不支持: native 的 vafx_hp_effect_init 要求 44050-48050 Hz, "
+              "否则 bypass (只支持 44.1k/48k)。")
+        return 2
+
+    # --no-total-gain: 对 ReverbEffect 在构建时关掉; 其余模块链路不乘总增益
+    if args.no_total_gain and effect["builder"] and effect["builder"].startswith("reverb:"):
+        preset = effect["builder"].split(":", 1)[1]
+        module = reverb_presets.ReverbEffect(
+            preset, sr, acdb1=args.acdb1, total_gain=False,
+            peq_json=HERE / "peq_presets.json")
+        desc = module.describe()
+        out = module.process(audio)
+    else:
+        out, desc, tg_applied = apply_effect(effect, audio, sr, acdb1=args.acdb1,
+                                            seed=args.seed)
+        if args.no_total_gain and tg_applied != 1.0:
+            out = out / tg_applied  # 把链路乘过的总增益除回去, 只留模块本体
+
+    clipped = write_wav(Path(args.output), sr, out)
+    print(json.dumps(dict(effect={k: effect[k] for k in
+                                 ("key", "name_zh", "name_en", "type", "mode", "status",
+                                  "param_string")},
+                         describe=desc), indent=2, ensure_ascii=False, default=str))
+    print(f"in: {args.input} ({sr} Hz, {audio.shape[0]} 帧, "
+          f"峰值 {float(np.max(np.abs(audio))):.4f})")
+    print(f"out: {args.output} (峰值 {float(np.max(np.abs(out))):.4f}, "
+          f"RMS {float(np.sqrt(np.mean(out ** 2))):.4f}, 削波点数 {clipped})")
+    if effect["status"] == "partial":
+        print(f"注意: {effect['name_zh']} 为近似/部分实现 — {effect['note']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

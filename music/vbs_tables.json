@@ -1,0 +1,211 @@
+{
+  "source": "libvivomusicvafx.so (vivo music com.android.bbkmusic 10.7.6.0)",
+  "source_sha256": "f368b7a6374dab8e4185cd42558f6e44692c2b7a144b72b7503657283a6ec16d",
+  "ghidra_base": "0x100000 (Ghidra address = file offset + 0x100000)",
+  "notes": [
+    "Coefficient sets are 5 int32 in Q28: [b0, b1, b2, a1s, a2s] (IIR_process_32, same convention as sws_tables.json).",
+    "spectral_band_split LP/HP/NLD-LP/allpass bases 0x134510 / 0x134560 / 0x1345b0 / 0x134600, + sr*0x14, sr = SampleRateType (0=44100, 1=48000, 2=96000, 3=192000); virtual_bass_system_set_sample_rate selects by sr; init uses sr1 (48k). sr3 (192k) entries are all zero.",
+    "LP and HP share poles (same a1s/a2s); LP pole ~151 Hz, HP pole the same; cascaded 2x LP -3dB ~200 Hz, 2x HP -3dB ~312 Hz @48k; LP/HP equal-gain crossover ~250 Hz. The reports' '~177 Hz' is the nominal split frequency.",
+    "NLD lowpass (IIR @+0x30) is initialized from the NLD-LP table but the mode-2 preset's nld_band_param OVERWRITES it (virtual_bass_system_set_nld_band_param -> IIR_set_param on +0x30). Its pole is ~340 Hz @48k (single biquad -3dB ~500 Hz).",
+    "NLD polynomial table at Ghidra 0x134120: 8 ints, used by multiplier_process as t_k = x*c_k>>15, p_k = p_{k-1}*t_k>>23, out = sum of p_0..p_7.",
+    "Preset table at Ghidra 0x13466c, stride 0x28 (10 ints), indexed by SampleRateType; entries 1/2/3 are identical, entry 0 (44.1k) differs only in nld_band_param (it is the 44.1k NLD-LP coefficient set, rounded by a few units vs the split table). The task's stated preset nld_band_param [324108, 648216, 324108, 509844742, -242705718, 0] is entry 0; at 48k the active entry is entry 1."
+  ],
+  "spectral_band_split": {
+    "lp_base_ghidra": "0x134510",
+    "hp_base_ghidra": "0x134560",
+    "nld_lp_base_ghidra": "0x1345b0",
+    "allpass_base_ghidra": "0x134600",
+    "sets": {
+      "44100": {
+        "lp": [
+          83041,
+          166083,
+          83041,
+          523351812,
+          -255248523
+        ],
+        "hp": [
+          261758947,
+          -523517895,
+          261758947,
+          523351812,
+          -255248523
+        ],
+        "nld_lp": [
+          324110,
+          648220,
+          324110,
+          509848430,
+          -242709417
+        ],
+        "allpass": [
+          212388409,
+          -477546141,
+          268435455,
+          477546141,
+          -212388409
+        ]
+      },
+      "48000": {
+        "lp": [
+          70236,
+          140473,
+          70236,
+          524449850,
+          -256295343
+        ],
+        "hp": [
+          262295162,
+          -524590324,
+          262295162,
+          524449850,
+          -256295343
+        ],
+        "nld_lp": [
+          274667,
+          549335,
+          274667,
+          512041066,
+          -244704283
+        ],
+        "allpass": [
+          216485068,
+          -482129724,
+          268435455,
+          482129724,
+          -216485068
+        ]
+      },
+      "96000": {
+        "lp": [
+          17761,
+          35522,
+          17761,
+          530659581,
+          -262295171
+        ],
+        "hp": [
+          265347552,
+          -530695104,
+          265347552,
+          530659581,
+          -262295171
+        ],
+        "nld_lp": [
+          70236,
+          140473,
+          70236,
+          524449850,
+          -256295343
+        ],
+        "allpass": [
+          241102264,
+          -508804073,
+          268435455,
+          508804073,
+          -241102264
+        ]
+      },
+      "192000": {
+        "lp": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hp": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "nld_lp": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "allpass": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "nld_polynomial_ghidra": "0x134120",
+  "nld_polynomial": [
+    123008,
+    -511,
+    699050,
+    -345,
+    310689,
+    -288,
+    116508,
+    -256
+  ],
+  "preset_table_ghidra": "0x13466c",
+  "preset_entries": {
+    "44100": {
+      "clip_level": 8192,
+      "nld_gain": 4096,
+      "origin_gain": 6144,
+      "high_band_gain": 8192,
+      "nld_band_param": [
+        324108,
+        648216,
+        324108,
+        509844742,
+        -242705718,
+        0
+      ]
+    },
+    "48000": {
+      "clip_level": 8192,
+      "nld_gain": 4096,
+      "origin_gain": 6144,
+      "high_band_gain": 8192,
+      "nld_band_param": [
+        274666,
+        549332,
+        274666,
+        512037650,
+        -244700858,
+        0
+      ]
+    },
+    "96000": {
+      "clip_level": 8192,
+      "nld_gain": 4096,
+      "origin_gain": 6144,
+      "high_band_gain": 8192,
+      "nld_band_param": [
+        274666,
+        549332,
+        274666,
+        512037650,
+        -244700858,
+        0
+      ]
+    },
+    "192000": {
+      "clip_level": 8192,
+      "nld_gain": 4096,
+      "origin_gain": 6144,
+      "high_band_gain": 8192,
+      "nld_band_param": [
+        274666,
+        549332,
+        274666,
+        512037650,
+        -244700858,
+        0
+      ]
+    }
+  }
+}

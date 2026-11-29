@@ -1,0 +1,180 @@
+# vivo 音乐全部 16 个音效 Python 复现
+
+统一入口: `vivo_effects.py`, 引擎 `libvivomusicvafx.so`
+(SHA-256 `f368b7a6…`, 日志版本 `v240829`)。
+依据: `../REPORT.md`、`../work/native-side.md`、`../work/dex-side.md`,
+以及 `../replica/concert_hall.py` (音乐厅, 已做完, 直接复用)。
+只做这 16 个音效的 DSP 算法, 不碰 APK 其他功能。
+
+## 用法
+
+```bash
+python3 vivo_effects.py --list
+python3 vivo_effects.py --effect 音乐厅 input.wav output.wav
+python3 vivo_effects.py --effect 7 input.wav output.wav
+python3 vivo_effects.py --effect ktv --acdb1 3 input.wav output.wav
+python3 vivo_effects.py --effect eq:POP input.wav output.wav
+python3 vivo_effects.py --effect 黑胶唱片 input.wav output.wav   # lofi 近似, 见下
+python3 vivo_effects.py --effect gramophone input.wav output.wav  # 留声机链, 未证实
+```
+
+只支持 44.1 kHz / 48 kHz 立体声 WAV (native 的 `vafx_hp_effect_init`
+要求采样率在 44050–48050 Hz 之间, 否则 bypass)。
+`--acdb1 1..22` 可在 mode 1/2/4 的音效前叠加一份参量 EQ 预设
+(各音效实际的 `acdb[1]` 由系统侧 `com.vivo.audiofx` 填写, APK 内未知,
+默认 0 = 不叠加)。`--no-total-gain` 关掉总增益标量。
+
+## 总表: 16 个音效
+
+| # | 音效 | type | mode | 状态 | 参数 (本地已知的写实数) |
+|---|---|---|---|---|---|
+| 1 | 全景环绕 | 1 | 1 | ✅ 已实现 | SWS, 写死值 dc 0x1000 / cfn 0x1000 / er dry 0x1a00 / wet 0x600 / roomsize 0x1c00 / damp 0x1000; 总增益 0.631; 串 `1;1;0;` |
+| 2 | 清澈人声 (本地版) | 3 | 3 | ✅ 已实现 | mode-3 专用参量 EQ 表 (活跃段 [0,2,3,4,5,6]); 总增益 0.7773; 串 `3;3;0;`。服务端版 type 104 参数未知 |
+| 3 | HiFi现场 | 101 | ? | ❌ 无法复现 | 服务端类型, `params` 未拿到; 本地只有名字与图标 |
+| 4 | 黑胶唱片 | 102 | ? | ⚠️ 近似 (lofi) | 服务端类型, `params` 未拿到; 近似用 mode 8 lofi (带限 800 Hz–10 kHz + 低通噪声 + 爆音)。gramophone 链另见下, 调用关系未证实 |
+| 5 | 民谣 | 400 | ? | ❌ 无法复现 | 服务端类型, `params` 未拿到; 候选 mode 3, 无参数证据 |
+| 6 | 古风 | 401 | ? | ❌ 无法复现 | 服务端类型, `params` 未拿到; 候选 mode 3, 无参数证据 |
+| 7 | 5.1全景 | 100 | 6 (推断) | ⚠️ 部分实现 | 服务端类型, `params` 未拿到; fivepone 引擎已实现 (N=1024, 3 张表), 但 T2/T3 对应哪几个 5.1 虚拟声道未证实 |
+| 8 | 超重低音 (本地版) | 2 | 2 | ✅ 已实现 | VBS 预设 [8192, 4096, 6144, 8192, …]; 总增益 0.563; 串 `2;2;0;`。服务端版 type 103 参数可能不同, 未拿到 |
+| 9 | 3D旋转 | 105 | 9 (推断) | ⚠️ 部分实现 | 服务端类型, `params` 未拿到; rotate 引擎已实现 (N=512, 50 步, 一圈约 21.07 s @48k), 旋转角设计意图未证实 |
+| 10 | 录音棚 | 300 | ? | ❌ 无法复现 | 服务端类型, `params` 未拿到; mode 未证实 |
+| 11 | KTV | 4 | 4 | ✅ 已实现 | 混响 `5447,4523,1242,4551,6702,1536`; feedback 0.895; RT60 2.00 s |
+| 12 | 演唱会 | 5 | 4 | ✅ 已实现 | 混响 `6564,8192,1352,5120,8192,468`; feedback 0.934; damp 最高 0.403; RT60 2.39 s |
+| 13 | 浴室 | 6 | 4 | ✅ 已实现 | 混响 `971,8192,2027,3758,2829,1858`; feedback 0.739; wet 最大; RT60 0.74 s |
+| 14 | **音乐厅** | 7 | 4 | ✅ 已实现 | 混响 `6785,5254,1435,4702,6771,1024`; feedback 最高 0.941; **RT60 3.59 s @48k / 3.91 s @44.1k** |
+| 15 | 健身房 | 8 | 4 | ✅ 已实现 | 混响 `2365,7685,1731,4349,6756,1731`; feedback 0.788; RT60 0.90 s |
+| 16 | 图书馆 | 9 | 4 | ✅ 已实现 | 混响 `3294,7052,1140,5152,8192,704`; feedback 0.820; width 8192; RT60 0.91 s |
+
+额外入口 (不在截图 16 个内): `--effect gramophone` (留声机链,
+导出但链路外函数, 黑胶唱片是否走此链**未证实**);
+`--effect eq:POP|ROCK|DANCE|BLUE|CLASSIC|ELECTRONIC|JAZZ|SLOW|COUNTRY|CUSTOM`
+或 `eq:21`…`eq:29` (mode 5 图示 EQ, 10 组预设全做, 见 `eq.py`)。
+注意: 任务书说的 "11 组" 是误数, type 20–29 共 10 组
+(CUSTOM + POP/ROCK/DANCE/BLUE/CLASSIC/ELECTRONIC/JAZZ/SLOW/COUNTRY)。
+
+## 文件
+
+| 文件 | 内容 |
+|---|---|
+| `vivo_effects.py` | 统一入口 + 总表 + 链路 (EQ → SWS/混响二选一 → fivepone → ultra → lofi → rotate → 总增益) + WAV 读写 |
+| `eq.py` | mode 3 参量 EQ + mode 5 图示 EQ (10 段, 中心 31–16k Hz, 每档 1 dB) + `calc_gain_from_idxs` |
+| `sws.py` | mode 1 声场展宽 (差分电路 + crossfeed + early reflector) |
+| `vbs.py` | mode 2 虚拟低音 (177 Hz 分频 + NLD + compressor_bass) |
+| `reverb_presets.py` | mode 4 全部 6 个混响预设 + 默认值 (复用 `concert_hall.py` 的 Reverb) |
+| `lofi.py` | mode 8 lofi (带通 + 噪声 + 爆音) |
+| `gramophone.py` | 留声机链 (overdrive → bit_shift → elliptic, 未证实) |
+| `fft_fx.py` | mode 6 fivepone + mode 7 ultra_freq + mode 9 rotate (块 FFT 引擎) |
+| `verify_all.py` | 统一验证 (脉冲/扫频/和弦/白噪声, 48k + 44.1k) |
+| `verification_results.json` | 本次统一验证的全部数字 (32 条) |
+| `graphic_eq_tables.json` / `peq_presets.json` / `sws_tables.json` / `vbs_tables.json` / `lofi_tables.json` / `fft_tables.npz` + `.json` | 从 `.so` 提取的系数表 (含 Ghidra 地址) |
+| `extract_graphic_eq.py` / `extract_fft_tables.py` | 表提取脚本 (参量 EQ 表复用 `../replica/extract_peq.py`) |
+| `README_fft.md` / `verify_fft_fx.py` | FFT 三模块的专项说明与验证 (fivepone/rotate/ultra 的逐项 partial 清单) |
+
+## 验证结果 (统一验证 `verify_all.py`, 48 kHz, 和弦 440+554+659+880 Hz)
+
+完整数字见 `verification_results.json` (32 条: 16 个已实现/部分实现的
+音效 × 2 个采样率)。摘要:
+
+| 音效 | 脉冲 RT60 | 和弦峰值/RMS | L/R 相关性 | 说明 |
+|---|---|---|---|---|
+| 全景环绕 | 3.40 s (early reflector 尾) | 0.384 / 0.135 | 0.901 | 单声道输入产生侧向信号, 相关性 1.000→0.992 |
+| 清澈人声 | — (EQ, 无尾) | 0.735 / 0.266 | 1.000 | 1 kHz +4.40 dB, 2 kHz +4.62 dB (mode-3 表实测) |
+| 超重低音 | — | 0.345 / 0.123 | 1.000 | 50 Hz 增益 1.668, 1 kHz 1.000; 3 次谐波 0.117 (虚拟低音特征) |
+| KTV | 2.00 s | 0.715 / 0.249 | 0.997 | |
+| 演唱会 | 2.39 s | 0.639 / 0.227 | 0.999 | |
+| 浴室 | 0.74 s | 0.726 / 0.266 | 0.998 | |
+| **音乐厅** | **3.59 s** (44.1k: 3.92 s) | 0.698 / 0.242 | 0.997 | 与 `../replica/` 已有实测一致, 本次复核 |
+| 健身房 | 0.90 s | 0.752 / 0.267 | 0.994 | |
+| 图书馆 | 0.91 s | 0.644 / 0.231 | 0.999 | |
+| 黑胶唱片 (lofi 近似) | 不适用 (噪声底) | 0.307 / 0.113 | 1.000 | 白噪声能量 800 Hz–10 kHz 占 0.865; 爆音约 4.6 次/秒/声道 |
+| 5.1全景 (fivepone) | 25.4 ms (OLA 拖尾, 非混响) | 0.444 / 0.123 | 1.000 | 脉冲在 1024 采样处返回, 峰值 1.0000 (引擎自检) |
+| 3D旋转 (rotate) | 14.5 ms (OLA 拖尾) | 0.499 / 0.143 | −0.628 | 和弦相关性随步进变化: step 1 −0.536 → step 10 +0.740 |
+| 留声机链 | 不适用 | 0.934 / 0.421 | 1.000 | 950 Hz 附近 0 dB, 500 Hz −23.0 dB, 3000 Hz −23.7 dB (约 1 kHz 陡峭带通); 44.1k 和弦削波 238 点 (过载 ×4, 原生行为) |
+| 图示 EQ POP | — | 0.652 / 0.233 | 1.000 | 各段中心增益与理论级联差 ≤0.02 dB (含 −3.379 dB 补偿增益) |
+| 图示 EQ ROCK / CLASSIC | — | 0.352 / 0.109, 0.445 / 0.153 | 1.000 | 同上 |
+
+统一验证 32 条全部跑通, 0 个 error。RT60 用 Schroeder EDC
+(−5…−35 dB 拟合) 量; lofi/gramophone 的 RT60 一栏无意义
+(前者输出含持续噪声, 后者为失真底 + elliptic 振铃), 已在表中标出,
+不作为混响尾解读。
+
+## 未完全复现的部分 (如实列出, 不谎称完成)
+
+- **压缩器动态**: 各 mode 的总增益只取了 compressor volume 标量
+  (mode 1/9: 0.631, mode 2: 0.563, mode 3: 0.7773, mode 4: 0.797,
+  mode 5/6/7/8: 1.0); 压缩器本身的动态细节未完全逆向。
+  `compressor_bass` 中段 (峰值 <0x8001 且 ≥0x6001) 的整数开方软拐点
+  精确形式未完全逆向, 按分段增益近似。
+- **平滑音量/状态机**: 稳态增益 1.0, 只在切换参数时起作用, 未实现。
+- **96k/192k 不支持**: native init 也不支持; 96k 预设块在 `.so` 里全零。
+- **`acdb[1]`**: 各音效实际是否叠加参量 EQ 预设、叠加哪一个,
+  由系统侧填写, APK 内未知 (默认 0 = 纯 mode 链)。
+- **SWS**: `difference_circuit` IIR[6] 在 init 建了但 process 不用
+  (按 `.c` 原样实现); crossfeed 延迟用查表值 23 样本 @44.1k/48k
+  (init 的 95 样本会被 `set_sample_rate` 的表覆盖)。
+- **VBS**: `compressor_bass` 中段开方公式近似 (见上);
+  `dc_remove_process_24` 未在 `ghidra-out/` 中, 用 `_16` 版递推。
+- **lofi**: 音乐带通 800 Hz–10 kHz 用 `scipy.signal.butter` 替代
+  (无独立 `butter_bandpass.c`; 低通已按 `butter_low.c` 转写,
+  与 scipy 差 < 2e-16); **噪声低通实为 300 Hz, 不是报告写的 800 Hz**
+  (`lofi_init.c` 调 `butter_setparameter(fs, 300, 800, …, 2, 0)`,
+  只用第一个频率; 实测噪声谱 −3 dB 点 304.7 Hz)。
+- **gramophone**: 链路外函数, 无调用者, 黑胶唱片是否走此链未证实;
+  elliptic 系数缩放 Q20 为推导假设。
+- **fivepone**: 引擎与混合公式已由 `.c` 逐字确认, 但 T2/T3 对应哪几个
+  5.1 虚拟声道在 `.so` 内无任何标注; Nyquist bin-512 系数越界读出
+  (T2 溢入 T3, T3 溢入 rotate-mid), 已按原文转写。
+- **rotate**: 引擎与逐 bin 乘法已确认; 旋转角设计意图未证实;
+  step-51 行为死数据。一圈约 21.07 s @48k (50 步 × 79 块 × 256 采样),
+  不是报告写的约 43 s (报告把窗长 512 与 hop 256 混淆了)。
+- **ultra_freq**: 逐 bin 操作已由 `ultra_freq_process.c` 解出
+  (最高 bin 追踪 + 镜像/前向谱平铺 + −50 dB 斜坡);
+  Ghidra 奇数分支斜坡表达式疑似误反编译, 用统一循环公式,
+  若原文不同则斜坡形状有差; B=0 或 B<S+1 时 native 会越界读写,
+  本实现钳制 B≥1 并将越界源 bin 置零。
+- **定点 vs 浮点**: 全部模块用 float64 转写, 只在 WAV 读写时做
+  int16 转换; SWS/VBS 与纯 int32 二次转写对照差 ≤7.9e-05
+  (定点舍入量级), 其余模块未做 int32 对照。
+
+## 转写时发现的报告错误 (已按 `.c` / `.so` 原文修正, 均已在模块中注明)
+
+1. `calc_gain_from_idxs` 不读 band 9: 反汇编只读偏移 0x00–0x20
+   (段 0–8), 16 kHz 段不进补偿增益; `weighting_offset` 无整数截断
+   (Ghidra 的 `(uint)(x·weight)` 是误反编译)。POP 补偿增益修正为
+   q13 5551 (−3.379 dB)。
+2. mode-3 总增益是 0.77734375 (0x18e0/8192), 不是报告约 0.781。
+3. mode-3 段 6: `setparameter` 数 flag>0 得 6 段, 但 `process_stereo`
+   跑前 6 个存储段 (0–5, 含恒等段 1), 永远不跑段 6; 本实现按任务书/
+   报告定义跑 flag>0 的段 [0,2,3,4,5,6], 分歧已在 `eq.py` 头部注明。
+4. lofi 噪声低通是 300 Hz, 不是 800 Hz (见上)。
+5. `.data` 段表寻址: 文件偏移 = Ghidra 地址 − **0x110000**,
+   不是 −0x100000 (后者只对第一个 LOAD 段成立); 用 −0x110000 后
+   fivepone T1、rotate-mid 与 ultra 表均为精确的 sin(πk/N)
+   (误差 <1e-7); 报告引用的 "fivepone T1 首值" 实际是 rotate-T1
+   step-26 的系数。
+6. `dc_remove` 系数: 0x3fbe76c / 2^26 = **0.996** (约 28 Hz @44.1k /
+   约 31 Hz @48k), 不是报告写的 0.99293 / 约 50 Hz。
+   (音乐厅复现已按 0.996 实现, 本库沿用。)
+7. allpass 符号: `y = buf + g·x`, `buf = x − g·y` (按 `allpass_process.c`
+   原文; 报告写反了符号, 幅度响应相同)。
+8. VBS `compressor_bass` 中段增益: 0x8001–0x10000 → **0x11800**,
+   0x10001–0x16000 → **0xb800** (报告写反了)。
+9. VBS 预设 `nld_band_param`: 任务书给的
+   [324108, 648216, 324108, …] 是 **44.1k** 条目;
+   48k 条目是 [274666, 549332, 274666, 512037650, −244700858, 0]。
+10. crossfeed 延迟: 有效值 23 样本 @44.1k/48k (查表 [23, 23, 47, 95]),
+    不是 init 的 95 样本。
+11. ultra 常数 [0x2d]/[0x2e] 是追踪器 slew 除数, 不是
+    "1.69–12.28 kHz 带边界"; 6000 Hz bin 只是追踪器初值, 不是带边。
+
+## 还缺什么 (要补需服务端响应或系统侧日志, 与 REPORT §7 一致)
+
+1. 9 个服务端类型 (100–105 / 300 / 400 / 401) 各自的 `params` 字符串:
+   一次真实的 `GET https://music.vivo.com.cn/member/soundeffect/list.do`
+   响应 (或 SP 里缓存的 `ae_list` JSON)。拿到后 mode 推导立即能定。
+2. 各音效的 `acdb[1]`: 系统侧 `com.vivo.audiofx` 的行为或日志
+   (`get params …` 的 logcat); 或开关对比录音反推预设号。
+   (注: vivo 音乐的效果只在播放时走音效处理路, 录屏不走这条路,
+   外界录音会带房间/话筒染色, 均不是好的验证办法。)
+3. fivepone/rotate/ultra 逐 bin 系数语义的最后精读, 或正弦扫频录音
+   反推频域响应。

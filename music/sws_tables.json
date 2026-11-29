@@ -1,0 +1,590 @@
+{
+  "source": "libvivomusicvafx.so (vivo music com.android.bbkmusic 10.7.6.0)",
+  "source_sha256": "f368b7a6374dab8e4185cd42558f6e44692c2b7a144b72b7503657283a6ec16d",
+  "ghidra_base": "0x100000 (Ghidra address = file offset + 0x100000)",
+  "notes": [
+    "All coefficient sets are 5 int32 in Q28: [b0, b1, b2, a1s, a2s], a coefficients stored negated (IIR_process_32: y = (b0*x + b1*x1 + b2*x2 + a1s*y1 + a2s*y2) / 2**28).",
+    "difference_circuit table[i][j] at Ghidra 0x12e770 + i*0x50 + j*0x14; i = IIR index in difference_circuit_init order, j = SampleRateType (0=44100, 1=48000, 2=96000, 3=192000). difference_circuit_init uses j=1 (48k defaults); difference_circuit_set_sample_rate (disassembled, 0x102e8) selects j=sr. j=3 (192k) sets are all zero.",
+    "crossfeed allpass/LP/HP bases 0x12e670/0x12e6c0/0x12e710, + j*0x14 (crossfeed_network_set_sample_rate, disassembled 0xfa84); init uses j=1.",
+    "crossfeed delay: crossfeed_network_init uses 95 samples, BUT vafx_hp_effect_init calls vivo_hp_effect_set_sample_rate right after init, and crossfeed_network_set_sample_rate reads the delay from the table at Ghidra 0x12e760 + j*4 = [23, 23, 47, 95] samples (~0.5 ms at every rate). The effective delay at 44.1k/48k is 23, not 95. Both values are recorded here; sws.py uses the per-sr table.",
+    "early_reflector HP base 0x12eb00 + j*0x14 (early_reflector_set_sample_rate, disassembled 0x1186c); init uses j=1. Comb delays are fixed ints at Ghidra 0x12eae0 (do not vary with sr).",
+    "Pole frequencies are measured from the extracted coefficients (denominator roots); they are annotations only -- the code uses the raw coefficients. difference_circuit full transfer functions were not computed per table in the reports; roles above come from the .c topology + measured responses."
+  ],
+  "difference_circuit": {
+    "table_base_ghidra": "0x12e770",
+    "iir_roles": [
+      {
+        "iir_index": 0,
+        "struct_offset": "0x0",
+        "init_table_ghidra": "0x12e784",
+        "role": "allpass (L/R chain phase shifter)",
+        "pole_freq_hz_48k": 249.81552943810684,
+        "pole_freq_hz_441k": 249.81549572191497
+      },
+      {
+        "iir_index": 1,
+        "struct_offset": "0x8",
+        "init_table_ghidra": "0x12e7d4",
+        "role": "allpass (L/R chain phase shifter)",
+        "pole_freq_hz_48k": 1673.8000092987656,
+        "pole_freq_hz_441k": 1673.807174703565
+      },
+      {
+        "iir_index": 2,
+        "struct_offset": "0x10",
+        "init_table_ghidra": "0x12e824",
+        "role": "allpass (L/R chain phase shifter)",
+        "pole_freq_hz_48k": 18002.8273179096,
+        "pole_freq_hz_441k": 18002.374894293942
+      },
+      {
+        "iir_index": 3,
+        "struct_offset": "0x18",
+        "init_table_ghidra": "0x12e874",
+        "role": "allpass (L/R chain phase shifter)",
+        "pole_freq_hz_48k": 49.96520756265283,
+        "pole_freq_hz_441k": 49.96504844771028
+      },
+      {
+        "iir_index": 4,
+        "struct_offset": "0x20",
+        "init_table_ghidra": "0x12e8c4",
+        "role": "allpass (L/R chain phase shifter)",
+        "pole_freq_hz_48k": 599.5581121617553,
+        "pole_freq_hz_441k": 599.5583328950428
+      },
+      {
+        "iir_index": 5,
+        "struct_offset": "0x28",
+        "init_table_ghidra": "0x12e914",
+        "role": "allpass (L/R chain phase shifter)",
+        "pole_freq_hz_48k": 5457.722463543028,
+        "pole_freq_hz_441k": 5466.760823656768
+      },
+      {
+        "iir_index": 6,
+        "struct_offset": "0x30",
+        "init_table_ghidra": "0x12e964",
+        "role": "differentiator-type (b=[k,0,-k]); initialized but NOT used by difference_circuit_process_32 (only _16/process_block may use it -- not decompiled)",
+        "pole_freq_hz_48k": 2171.729956104631,
+        "pole_freq_hz_441k": 2281.471787270717
+      },
+      {
+        "iir_index": 7,
+        "struct_offset": "0x38",
+        "init_table_ghidra": "0x12e9b4",
+        "role": "lowpass on diff/mid sum (pole ~129 Hz @48k)",
+        "pole_freq_hz_48k": 141.43840882128367,
+        "pole_freq_hz_441k": 141.4411952811619
+      },
+      {
+        "iir_index": 8,
+        "struct_offset": "0x40",
+        "init_table_ghidra": "0x12ea04",
+        "role": "highpass on diff (pole ~5.7 kHz @48k)",
+        "pole_freq_hz_48k": 5688.156270507694,
+        "pole_freq_hz_441k": 5829.96493203195
+      },
+      {
+        "iir_index": 9,
+        "struct_offset": "0x48",
+        "init_table_ghidra": "0x12ea54",
+        "role": "differentiator-type (b=[k,0,-k]) on mid sum",
+        "pole_freq_hz_48k": 1951.911245402471,
+        "pole_freq_hz_441k": 1961.4575173927808
+      },
+      {
+        "iir_index": 10,
+        "struct_offset": "0x50",
+        "init_table_ghidra": "0x12eaa4",
+        "role": "lowpass on diff/mid sum (pole ~129 Hz @48k)",
+        "pole_freq_hz_48k": 141.43840882128367,
+        "pole_freq_hz_441k": 141.4411952811619
+      }
+    ],
+    "sets": {
+      "44100": [
+        [
+          267701124,
+          -535796514,
+          268435455,
+          535796514,
+          -267701124
+        ],
+        [
+          263598281,
+          -516955199,
+          268435455,
+          516955199,
+          -263598281
+        ],
+        [
+          257402269,
+          440698341,
+          268435455,
+          -440698341,
+          -257402269
+        ],
+        [
+          268288398,
+          -536710234,
+          268435455,
+          536710234,
+          -268288398
+        ],
+        [
+          266678194,
+          -533159595,
+          268435455,
+          533159595,
+          -266678194
+        ],
+        [
+          187131134,
+          -319021371,
+          268435455,
+          319021371,
+          -187131134
+        ],
+        [
+          113697753,
+          0,
+          -113697753,
+          198926954,
+          -41039947
+        ],
+        [
+          53410,
+          106821,
+          53410,
+          526054849,
+          -257833038
+        ],
+        [
+          129886204,
+          -259772408,
+          129886204,
+          182734939,
+          -68374421
+        ],
+        [
+          61359498,
+          0,
+          -61359498,
+          380206909,
+          -145716458
+        ],
+        [
+          53410,
+          106821,
+          53410,
+          526054849,
+          -257833038
+        ]
+      ],
+      "48000": [
+        [
+          267760691,
+          -535909060,
+          268435455,
+          535909060,
+          -267760691
+        ],
+        [
+          263981491,
+          -519670526,
+          268435455,
+          519670526,
+          -263981491
+        ],
+        [
+          254221071,
+          369573974,
+          268435455,
+          -369573974,
+          -254221071
+        ],
+        [
+          268300343,
+          -536724302,
+          268435455,
+          536724302,
+          -268300343
+        ],
+        [
+          266820236,
+          -533605676,
+          268435455,
+          533605676,
+          -266820236
+        ],
+        [
+          191688724,
+          -342743766,
+          268435455,
+          342743766,
+          -191688724
+        ],
+        [
+          109527551,
+          0,
+          -109527551,
+          221022662,
+          -49380351
+        ],
+        [
+          45157,
+          90314,
+          45157,
+          526933453,
+          -258678627
+        ],
+        [
+          138325627,
+          -276651255,
+          138325627,
+          209371769,
+          -75495286
+        ],
+        [
+          57638104,
+          0,
+          -57638104,
+          392363526,
+          -153159245
+        ],
+        [
+          45157,
+          90314,
+          45157,
+          526933453,
+          -258678627
+        ]
+      ],
+      "96000": [
+        [
+          268097816,
+          -536461449,
+          268435455,
+          536461449,
+          -268097816
+        ],
+        [
+          266185747,
+          -531411771,
+          268435455,
+          531411771,
+          -266185747
+        ],
+        [
+          250012996,
+          -198401633,
+          268435455,
+          198401633,
+          -250012996
+        ],
+        [
+          268367890,
+          -536800470,
+          268435455,
+          536800470,
+          -268367890
+        ],
+        [
+          267626005,
+          -535648177,
+          268435455,
+          535648177,
+          -267626005
+        ],
+        [
+          224429333,
+          -460359729,
+          268435455,
+          460359729,
+          -224429333
+        ],
+        [
+          73110415,
+          0,
+          -73110415,
+          359678491,
+          -122214623
+        ],
+        [
+          11393,
+          22786,
+          11393,
+          531901769,
+          -263511887
+        ],
+        [
+          193940090,
+          -387880181,
+          193940090,
+          366792303,
+          -140532603
+        ],
+        [
+          32789583,
+          0,
+          -32789583,
+          463050460,
+          -202856288
+        ],
+        [
+          11393,
+          22786,
+          11393,
+          531901769,
+          -263511887
+        ]
+      ],
+      "192000": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    }
+  },
+  "crossfeed_network": {
+    "allpass_base_ghidra": "0x12e670",
+    "lp_base_ghidra": "0x12e6c0",
+    "hp_base_ghidra": "0x12e710",
+    "sets": {
+      "44100": {
+        "allpass": [
+          260900078,
+          -527992954,
+          268435455,
+          527992954,
+          -260900078
+        ],
+        "lp": [
+          2655244,
+          5310489,
+          2655244,
+          456235169,
+          -198420693
+        ],
+        "hp": [
+          230772829,
+          -461545659,
+          230772829,
+          456235169,
+          -198420693
+        ]
+      },
+      "48000": {
+        "allpass": [
+          261503521,
+          -528804336,
+          268435455,
+          528804336,
+          -261503521
+        ],
+        "lp": [
+          2266318,
+          4532636,
+          2266318,
+          462722641,
+          -203352458
+        ],
+        "hp": [
+          233627638,
+          -467255277,
+          233627638,
+          462722641,
+          -203352458
+        ]
+      },
+      "96000": {
+        "allpass": [
+          264945110,
+          -533094986,
+          268435455,
+          533094986,
+          -264945110
+        ],
+        "lp": [
+          604404,
+          1208809,
+          604404,
+          499655326,
+          -233637489
+        ],
+        "hp": [
+          250432067,
+          -500864135,
+          250432067,
+          499655326,
+          -233637489
+        ]
+      },
+      "192000": {
+        "allpass": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "lp": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hp": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "delay_table_ghidra": "0x12e760",
+    "delay_samples_by_sr": {
+      "44100": 23,
+      "48000": 23,
+      "96000": 47,
+      "192000": 95
+    },
+    "delay_init_default_samples": 95
+  },
+  "early_reflector": {
+    "hp_base_ghidra": "0x12eb00",
+    "sets": {
+      "44100": [
+        260443695,
+        -520887391,
+        260443695,
+        520649411,
+        -252689916
+      ],
+      "48000": [
+        261084054,
+        -522168108,
+        261084054,
+        521966744,
+        -253934017
+      ],
+      "96000": [
+        264734246,
+        -529468493,
+        264734246,
+        529417458,
+        -261084073
+      ],
+      "192000": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "comb_delays_ghidra": "0x12eae0",
+    "comb_delays": {
+      "L": [
+        1109,
+        1399,
+        1489,
+        1777
+      ],
+      "R": [
+        1151,
+        1423,
+        1523,
+        1801
+      ]
+    },
+    "allpass_delays": {
+      "L": [
+        241,
+        337
+      ],
+      "R": [
+        269,
+        367
+      ]
+    },
+    "allpass_feedback_q13": 4096
+  }
+}
